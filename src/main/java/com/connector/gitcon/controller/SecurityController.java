@@ -32,7 +32,8 @@ public class SecurityController {
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Scan completed successfully"),
             @ApiResponse(responseCode = "400", description = "Invalid request", content = @Content),
-            @ApiResponse(responseCode = "500", description = "Internal server error", content = @Content)
+            @ApiResponse(responseCode = "500", description = "Internal server error", content = @Content),
+            @ApiResponse(responseCode = "502", description = "GitHub or AI analysis failed, scan not completed", content = @Content)
     })
     public ResponseEntity<SecretsDetectionResponse> scanForSecrets(
             @Valid @RequestBody SecretsDetectionRequest request,

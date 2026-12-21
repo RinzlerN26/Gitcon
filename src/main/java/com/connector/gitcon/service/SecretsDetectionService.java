@@ -121,27 +121,10 @@ public class SecretsDetectionService {
 
                         return response;
                 } catch (Exception e) {
-                        log.error("Error scanning for secrets", e);
+                        log.error("Scan {} failed", scanId, e);
                         securityScanService.failScan(scanId);
-
-                        return buildErrorResponse(
-                                        request,
-                                        scanId,
-                                        e.getMessage());
+                        throw e;
                 }
-        }
-
-        private SecretsDetectionResponse buildErrorResponse(SecretsDetectionRequest request, String scanId,
-                        String errorMessage) {
-                return SecretsDetectionResponse.builder()
-                                .fileName("")
-                                .author("")
-                                .secretsFound(false)
-                                .findings(new ArrayList<>())
-                                .riskLevel("UNKNOWN")
-                                .timestamp(LocalDateTime.now().format(DateTimeFormatter.ISO_DATE_TIME))
-                                .scanId(scanId)
-                                .build();
         }
 
         private String calculateOverallRisk(List<String> riskLevels) {
