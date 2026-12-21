@@ -1,5 +1,6 @@
 package com.connector.gitcon.entity;
 
+import com.connector.gitcon.dto.response.SkippedFile;
 import com.connector.gitcon.enums.ScanStatus;
 import com.connector.gitcon.enums.ScannerType;
 
@@ -9,6 +10,9 @@ import lombok.*;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 @Entity
 @Table(name = "security_scans", indexes = {
@@ -56,6 +60,10 @@ public class SecurityScan {
 
     @Column(name = "total_findings", nullable = false)
     private int totalFindings;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "skipped_files", columnDefinition = "jsonb")
+    private List<SkippedFile> skippedFiles;
 
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;

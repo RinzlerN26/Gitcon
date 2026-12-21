@@ -1,6 +1,7 @@
 package com.connector.gitcon.service;
 
 import com.connector.gitcon.dto.response.ScanHistoryResponse;
+import com.connector.gitcon.dto.response.SkippedFile;
 import com.connector.gitcon.entity.ScanFinding;
 import com.connector.gitcon.entity.SecurityScan;
 import com.connector.gitcon.entity.User;
@@ -61,7 +62,8 @@ public class SecurityScanService {
     @Transactional
     public void completeScan(
             String scanId,
-            List<ScanFinding> findings) {
+            List<ScanFinding> findings,
+            List<SkippedFile> skippedFiles) {
 
         SecurityScan scan = securityScanRepository
                 .findByScanId(scanId)
@@ -76,6 +78,7 @@ public class SecurityScanService {
         scan.setStatus(ScanStatus.COMPLETED);
         scan.setCompletedAt(LocalDateTime.now());
         scan.setTotalFindings(findings.size());
+        scan.setSkippedFiles(skippedFiles);
 
         securityScanRepository.save(scan);
     }
@@ -110,6 +113,7 @@ public class SecurityScanService {
                         .startedAt(scan.getStartedAt())
                         .completedAt(scan.getCompletedAt())
                         .createdAt(scan.getCreatedAt())
+                        .skippedFiles(scan.getSkippedFiles() == null ? List.of() : scan.getSkippedFiles())
                         .build())
                 .toList();
     }

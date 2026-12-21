@@ -70,6 +70,7 @@ public class SecretsDetectionService {
                         if (commit.getFiles() == null || commit.getFiles().isEmpty()) {
                                 securityScanService.completeScan(
                                                 scanId,
+                                                new ArrayList<>(),
                                                 new ArrayList<>());
 
                                 return SecretsDetectionResponse.builder()
@@ -136,7 +137,8 @@ public class SecretsDetectionService {
 
                         securityScanService.completeScan(
                                         scanId,
-                                        findings);
+                                        findings,
+                                        skippedFiles);
 
                         return response;
                 } catch (Exception e) {

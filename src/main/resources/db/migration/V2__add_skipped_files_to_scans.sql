@@ -1,0 +1,1 @@
+ALTER TABLE security_scans ADD COLUMN skipped_files jsonb;
