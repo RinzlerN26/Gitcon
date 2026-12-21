@@ -3,7 +3,7 @@ version: "3.8"
 services:
 
   db-server:
-    image: postgres:alpine
+    image: postgres:18-alpine
     container_name: gitcon-postgres
     environment:
       POSTGRES_DB: ${DB_NAME}
