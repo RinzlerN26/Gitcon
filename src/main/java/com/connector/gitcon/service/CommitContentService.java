@@ -6,7 +6,12 @@ import com.connector.gitcon.dto.response.ScannableContent;
 import com.connector.gitcon.scanner.SecretsScanner;
 
 import lombok.RequiredArgsConstructor;
+
+import java.util.ArrayList;
 import org.springframework.stereotype.Service;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Service
 @RequiredArgsConstructor
@@ -15,6 +20,8 @@ public class CommitContentService {
     private final GithubClient githubClient;
 
     private final FileTypeFilterService fileTypeFilterService;
+
+    private static final Pattern HUNK_HEADER = Pattern.compile("^@@ -\\d+(?:,\\d+)? \\+(\\d+)(?:,\\d+)? @@");
 
     public ScannableContent getScannableContent(
             GithubCommitResponse.ChangedFile file, String token) {
@@ -82,35 +89,34 @@ public class CommitContentService {
             GithubCommitResponse.ChangedFile file) {
 
         StringBuilder builder = new StringBuilder();
+        List<Integer> lineNumbers = new ArrayList<>();
+        int currentLine = 0;
 
-        String[] lines = file.getPatch().split("\n");
+        for (String line : file.getPatch().split("\n")) {
 
-        for (String line : lines) {
+            Matcher hunkHeader = HUNK_HEADER.matcher(line);
 
-            if (line.startsWith("@@")
-                    || line.startsWith("+++")
-                    || line.startsWith("---")) {
+            if (hunkHeader.find()) {
+                currentLine = Integer.parseInt(hunkHeader.group(1));
                 continue;
             }
 
-            if (line.startsWith("-")) {
-                continue;
-            }
-
-            if (line.startsWith(" ")) {
+            if (line.startsWith("-") || line.startsWith("\\")) {
                 continue;
             }
 
             if (line.startsWith("+")) {
-
-                builder.append(line.substring(1))
-                        .append("\n");
+                builder.append(line.substring(1)).append("\n");
+                lineNumbers.add(currentLine);
             }
+
+            currentLine++;
         }
 
         return ScannableContent.builder()
                 .fileName(file.getFilename())
-                .content(builder.toString().trim())
+                .content(builder.toString())
+                .lineNumbers(lineNumbers)
                 .patchBased(true)
                 .fallbackUsed(false)
                 .build();

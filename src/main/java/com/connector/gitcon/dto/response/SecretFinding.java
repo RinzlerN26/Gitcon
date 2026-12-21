@@ -13,6 +13,6 @@ public class SecretFinding {
     private String severity;
     private String description;
     private String lineContext;
-    private int lineNumber;
+    private Integer lineNumber;
     private String confidence;
 }

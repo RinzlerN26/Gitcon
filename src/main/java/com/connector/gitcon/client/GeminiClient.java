@@ -97,7 +97,9 @@ public class GeminiClient {
           ${API_KEY}
         - Report a finding only when the value appears to be a real secret.
         - Keep descriptions concise.
-        - The lineNumber must refer to the provided snippet.
+        - Each line starts with its real line number and "| ". This prefix is not part of the code.
+        - lineNumber must be copied from the prefix of the line that contains the secret. Do not count lines.
+        - lineContext must be an exact copy of that line, without the prefix.
         - Return ONLY valid JSON.
         - Do not include markdown or code fences.
 

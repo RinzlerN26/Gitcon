@@ -30,6 +30,8 @@ public class SecretsScanner implements SecurityScanner {
             "(-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----)"
                     + "(?:[\\s\\S]*?-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|[A-Za-z0-9+/=\\s]*)");
 
+    private static final Pattern LINE_PREFIX = Pattern.compile("(?m)^[ \\t]*\\d+\\| ?");
+
     private final GeminiClient geminiClient;
     private final ObjectMapper objectMapper;
 
@@ -42,46 +44,100 @@ public class SecretsScanner implements SecurityScanner {
     public ScanSummary scan(ScannableContent content) {
 
         String text = content.getContent();
-        String fileName = content.getFileName();
 
-        List<SecretFinding> findings = new ArrayList<>(findPrivateKeys(text, fileName));
+        List<SecretFinding> findings = new ArrayList<>(findPrivateKeys(content));
 
         if (findings.isEmpty()) {
-            return parseResponse(geminiClient.analyzeForSecrets(text), fileName);
+            return analyze(text, content);
         }
 
         String remaining = PRIVATE_KEY.matcher(text)
-                .replaceAll(match -> "\n".repeat((int) countNewlines(match.group())));
+                .replaceAll(match -> "\n".repeat(countNewlines(match.group())));
 
         if (!remaining.isBlank()) {
-            findings.addAll(
-                    parseResponse(geminiClient.analyzeForSecrets(remaining), fileName).getFindings());
+            findings.addAll(analyze(remaining, content).getFindings());
         }
 
         return new ScanSummary(true, "CRITICAL", findings);
     }
 
-    private List<SecretFinding> findPrivateKeys(String text, String fileName) {
+    private List<SecretFinding> findPrivateKeys(ScannableContent content) {
+
+        String text = content.getContent();
 
         return PRIVATE_KEY.matcher(text)
                 .results()
                 .map(match -> new SecretFinding(
-                        fileName,
+                        content.getFileName(),
                         "PRIVATE_KEY",
                         "CRITICAL",
                         "Private key committed to the repository.",
                         match.group(1),
-                        (int) countNewlines(text.substring(0, match.start())) + 1,
+                        content.realLineNumber(countNewlines(text.substring(0, match.start()))),
                         "HIGH"))
                 .toList();
     }
 
-    private long countNewlines(String text) {
-        return text.chars().filter(c -> c == '\n').count();
+    private int countNewlines(String text) {
+        return (int) text.chars().filter(c -> c == '\n').count();
+    }
+
+    private ScanSummary analyze(String text, ScannableContent content) {
+
+        String[] lines = text.split("\n", -1);
+        StringBuilder numbered = new StringBuilder();
+
+        for (int i = 0; i < lines.length; i++) {
+            if (!lines[i].isBlank()) {
+                numbered.append(content.realLineNumber(i))
+                        .append("| ")
+                        .append(lines[i])
+                        .append("\n");
+            }
+        }
+
+        return parseResponse(
+                geminiClient.analyzeForSecrets(numbered.toString()),
+                lines,
+                content);
+    }
+
+    private Integer resolveLineNumber(
+            int reportedLine,
+            String lineContext,
+            String[] lines,
+            ScannableContent content) {
+
+        String quoted = normalize(lineContext.strip().lines().findFirst().orElse(""));
+
+        if (quoted.isEmpty()) {
+            return null;
+        }
+
+        List<Integer> matches = new ArrayList<>();
+
+        for (int i = 0; i < lines.length; i++) {
+            if (normalize(lines[i]).contains(quoted)) {
+                matches.add(content.realLineNumber(i));
+            }
+        }
+
+        if (matches.contains(reportedLine)) {
+            return reportedLine;
+        }
+
+        return matches.size() == 1 ? matches.get(0) : null;
+    }
+
+    private String normalize(String line) {
+        return line.replaceAll("\\s+", " ").strip();
     }
 
     private ScanSummary parseResponse(String analysisResult,
-            String fileName) {
+            String[] lines,
+            ScannableContent content) {
+
+        String fileName = content.getFileName();
 
         if (analysisResult == null || analysisResult.isBlank()) {
             throw invalidResponse(fileName, "empty response");
@@ -117,15 +173,18 @@ public class SecretsScanner implements SecurityScanner {
 
         List<SecretFinding> findings = new ArrayList<>();
 
-        findingsNode.forEach(node -> findings.add(
-                new SecretFinding(
-                        fileName,
-                        node.path("secretType").asText(),
-                        node.path("severity").asText(),
-                        node.path("description").asText(),
-                        node.path("lineContext").asText(),
-                        node.path("lineNumber").asInt(0),
-                        node.path("confidence").asText("MEDIUM"))));
+        findingsNode.forEach(node -> {
+            String lineContext = LINE_PREFIX.matcher(node.path("lineContext").asText()).replaceAll("");
+
+            findings.add(new SecretFinding(
+                    fileName,
+                    node.path("secretType").asText(),
+                    node.path("severity").asText(),
+                    node.path("description").asText(),
+                    lineContext,
+                    resolveLineNumber(node.path("lineNumber").asInt(0), lineContext, lines, content),
+                    node.path("confidence").asText("MEDIUM")));
+        });
 
         return new ScanSummary(
                 secretsFound,
