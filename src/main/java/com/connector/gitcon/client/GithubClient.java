@@ -3,9 +3,12 @@ package com.connector.gitcon.client;
 import lombok.RequiredArgsConstructor;
 
 import java.net.URI;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClient;
 
@@ -17,6 +20,7 @@ import com.connector.gitcon.dto.response.GithubFileContentResponse;
 import com.connector.gitcon.dto.response.GithubIssueResponse;
 import com.connector.gitcon.dto.response.GithubPullRequestResponse;
 import com.connector.gitcon.dto.response.IssueResponse;
+import com.connector.gitcon.dto.response.PageResponse;
 import com.connector.gitcon.dto.response.PrResponse;
 import com.connector.gitcon.dto.response.RepoResponse;
 import com.connector.gitcon.exception.GithubApiException;
@@ -25,22 +29,23 @@ import com.connector.gitcon.exception.GithubApiException;
 @RequiredArgsConstructor
 public class GithubClient {
 
+        private static final int PAGE_SIZE = 100;
+        private static final int MAX_ISSUE_PAGES = 10;
+
         private final WebClient webClient;
 
         public List<RepoResponse> getUserRepositories(String token) {
-                return webClient
-                                .get()
-                                .uri("/user/repos")
-                                .headers(headers -> headers.setBearerAuth(token))
-                                .retrieve()
-                                .onStatus(
-                                                status -> status.isError(),
-                                                response -> response.bodyToMono(String.class)
-                                                                .map(body -> new GithubApiException(
-                                                                                "GitHub API Error: " + body)))
-                                .bodyToFlux(RepoResponse.class)
-                                .collectList()
-                                .block();
+
+                List<RepoResponse> repositories = new ArrayList<>();
+                PageResponse<RepoResponse> result;
+                int page = 1;
+
+                do {
+                        result = fetchPage("/user/repos", page++, RepoResponse.class, token);
+                        repositories.addAll(result.items());
+                } while (result.hasMore());
+
+                return repositories.stream().distinct().toList();
         }
 
         public IssueResponse createIssue(String owner, String repo, CreateIssueRequest request, String token) {
@@ -60,40 +65,72 @@ public class GithubClient {
                                 .block();
         }
 
-        public List<IssueResponse> getRepoIssues(String owner, String repo, String token) {
-                return webClient.get()
-                                .uri("/repos/{owner}/{repo}/issues", owner, repo)
-                                .headers(headers -> headers.setBearerAuth(token))
-                                .retrieve()
-                                .onStatus(
-                                                status -> status.isError(),
-                                                response -> response.bodyToMono(String.class)
-                                                                .map(body -> new GithubApiException(
-                                                                                "GitHub API Error: " + body)))
-                                .bodyToFlux(GithubIssueResponse.class)
-                                .filter(issue -> issue.getPullRequest() == null)
-                                .map(this::mapIssue)
-                                .collectList()
-                                .block();
+        public PageResponse<IssueResponse> getRepoIssues(String owner, String repo, String token) {
+
+                List<IssueResponse> issues = new ArrayList<>();
+                PageResponse<GithubIssueResponse> result;
+                int page = 1;
+
+                do {
+                        result = fetchPage("/repos/{owner}/{repo}/issues", page++, GithubIssueResponse.class, token,
+                                        owner, repo);
+
+                        result.items().stream()
+                                        .filter(issue -> issue.getPullRequest() == null)
+                                        .map(this::mapIssue)
+                                        .forEach(issues::add);
+                } while (result.hasMore() && page <= MAX_ISSUE_PAGES);
+
+                return new PageResponse<>(issues.stream().distinct().toList(), result.hasMore());
         }
 
-        public List<CommitResponse> getRepoCommits(String owner, String repo, String token) {
-                return webClient.get()
+        public PageResponse<CommitResponse> getRepoCommits(String owner, String repo, int page, String token) {
+
+                try {
+                        PageResponse<GithubCommitResponse> result = fetchPage("/repos/{owner}/{repo}/commits", page,
+                                        GithubCommitResponse.class, token, owner, repo);
+
+                        return new PageResponse<>(
+                                        result.items().stream().map(this::mapCommit).toList(),
+                                        result.hasMore());
+                } catch (GithubApiException e) {
+                        if (e.getMessage().contains("Git Repository is empty")) {
+                                return new PageResponse<>(List.of(), false);
+                        }
+                        throw e;
+                }
+        }
+
+        private <T> PageResponse<T> fetchPage(
+                        String path,
+                        int page,
+                        Class<T> itemType,
+                        String token,
+                        Object... pathVariables) {
+
+                ResponseEntity<List<T>> response = webClient.get()
                                 .uri(uriBuilder -> uriBuilder
-                                                .path("/repos/{owner}/{repo}/commits")
-                                                .queryParam("per_page", 100)
-                                                .build(owner, repo))
+                                                .path(path)
+                                                .queryParam("per_page", PAGE_SIZE)
+                                                .queryParam("page", page)
+                                                .build(pathVariables))
                                 .headers(headers -> headers.setBearerAuth(token))
                                 .retrieve()
                                 .onStatus(
                                                 status -> status.isError(),
-                                                response -> response.bodyToMono(String.class)
+                                                clientResponse -> clientResponse.bodyToMono(String.class)
+                                                                .defaultIfEmpty("")
                                                                 .map(body -> new GithubApiException(
                                                                                 "GitHub API Error: " + body)))
-                                .bodyToFlux(GithubCommitResponse.class)
-                                .map(this::mapCommit)
-                                .collectList()
+                                .toEntityList(itemType)
                                 .block();
+
+                boolean hasMore = response.getHeaders()
+                                .getOrEmpty(HttpHeaders.LINK)
+                                .stream()
+                                .anyMatch(link -> link.contains("rel=\"next\""));
+
+                return new PageResponse<>(response.getBody(), hasMore);
         }
 
         public PrResponse createPullRequest(String owner, String repo, CreatePrRequest request, String token) {

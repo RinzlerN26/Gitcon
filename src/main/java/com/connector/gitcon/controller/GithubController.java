@@ -2,6 +2,7 @@ package com.connector.gitcon.controller;
 
 import com.connector.gitcon.dto.request.CreateIssueRequest;
 import com.connector.gitcon.dto.response.IssueResponse;
+import com.connector.gitcon.dto.response.PageResponse;
 import com.connector.gitcon.dto.response.RepoResponse;
 import com.connector.gitcon.dto.response.CommitResponse;
 import com.connector.gitcon.dto.response.GithubCommitResponse;
@@ -17,6 +18,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.security.core.Authentication;
 
@@ -27,6 +29,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Min;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 
 @RestController
@@ -68,7 +71,7 @@ public class GithubController {
                         @ApiResponse(responseCode = "200", description = "Issues fetched successfully"),
                         @ApiResponse(responseCode = "404", description = "Repository not found", content = @Content)
         })
-        public ResponseEntity<List<IssueResponse>> getIssues(
+        public ResponseEntity<PageResponse<IssueResponse>> getIssues(
                         @Parameter(description = "Repository owner", example = "octocat") @PathVariable String owner,
                         @Parameter(description = "Repository name", example = "Hello-World") @PathVariable String repo,
                         Authentication authentication) {
@@ -82,12 +85,13 @@ public class GithubController {
                         @ApiResponse(responseCode = "200", description = "Commits fetched successfully"),
                         @ApiResponse(responseCode = "404", description = "Repository not found", content = @Content)
         })
-        public ResponseEntity<List<CommitResponse>> getCommits(
+        public ResponseEntity<PageResponse<CommitResponse>> getCommits(
                         @Parameter(description = "Repository owner", example = "octocat") @PathVariable String owner,
                         @Parameter(description = "Repository name", example = "Hello-World") @PathVariable String repo,
+                        @Parameter(description = "Page number, 100 commits per page") @RequestParam(defaultValue = "1") @Min(1) int page,
                         Authentication authentication) {
                 Integer userId = (Integer) authentication.getPrincipal();
-                return ResponseEntity.ok(githubService.getRepoCommits(owner, repo, userId));
+                return ResponseEntity.ok(githubService.getRepoCommits(owner, repo, page, userId));
         }
 
         @PostMapping("/api/github/{owner}/{repo}/pulls")

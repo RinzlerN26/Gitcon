@@ -4,6 +4,7 @@ import com.connector.gitcon.client.GithubClient;
 import com.connector.gitcon.dto.request.CreateIssueRequest;
 import com.connector.gitcon.dto.request.CreatePrRequest;
 import com.connector.gitcon.dto.response.IssueResponse;
+import com.connector.gitcon.dto.response.PageResponse;
 import com.connector.gitcon.dto.response.RepoResponse;
 import com.connector.gitcon.dto.response.CommitResponse;
 import com.connector.gitcon.dto.response.GithubCommitResponse;
@@ -34,14 +35,14 @@ public class GithubService {
                 githubCredentialService.getDecryptedToken(userId));
     }
 
-    public List<IssueResponse> getRepoIssues(String owner, String repo, Integer userId) {
+    public PageResponse<IssueResponse> getRepoIssues(String owner, String repo, Integer userId) {
         String token = githubCredentialService.getDecryptedToken(userId);
         return githubClient.getRepoIssues(owner, repo, token);
     }
 
-    public List<CommitResponse> getRepoCommits(String owner, String repo, Integer userId) {
+    public PageResponse<CommitResponse> getRepoCommits(String owner, String repo, int page, Integer userId) {
         String token = githubCredentialService.getDecryptedToken(userId);
-        return githubClient.getRepoCommits(owner, repo, token);
+        return githubClient.getRepoCommits(owner, repo, page, token);
     }
 
     public PrResponse createPullRequest(String owner, String repo, CreatePrRequest request, Integer userId) {
