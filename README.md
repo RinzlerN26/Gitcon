@@ -65,11 +65,12 @@ GitCon/
 
 ## Security
 
-- AI-powered secret detection
-- Commit-based security scanning
-- Detection of hardcoded credentials
-- Detection of API keys and tokens
-- Security analysis using Gemini
+- Commit-based scanning for API keys, tokens and hardcoded credentials using Gemini
+- Private keys are detected locally and never sent to Gemini
+- Findings point to the real line number in the file
+- Files that could not be scanned are listed, and the scan is marked incomplete
+- A failed AI or GitHub call fails the scan, it is never reported as clean
+- GitHub tokens are encrypted at rest with AES-GCM
 
 ## Web Dashboard
 
@@ -78,8 +79,7 @@ The GitCon UI provides a web interface for:
 - GitHub repository interaction
 - Issue management
 - Commit browsing
-- Pull request creation
-- Security scanning
+- Security scanning and scan history
 - GitHub credential management
 
 ---
@@ -139,6 +139,15 @@ GEMINI_API_KEY=your_gemini_api_key_here
 
 JWT_SECRET=your_jwt_secret_here
 GITHUB_ENCRYPTION_KEY=your_github_encryption_key_here
+
+PGADMIN_DEFAULT_EMAIL=admin@gitcon.com
+PGADMIN_DEFAULT_PASSWORD=admin
+```
+
+`JWT_SECRET` needs at least 32 characters, and `GITHUB_ENCRYPTION_KEY` must be exactly 64 hexadecimal characters. Generate a separate value for each with:
+
+```bash
+openssl rand -hex 32
 ```
 
 For Docker environments, the backend connects to PostgreSQL using the Docker service name:
@@ -223,7 +232,24 @@ DB_HOST=localhost
 DB_PORT=5432
 ```
 
-Then run:
+Spring Boot does not read `.env` by itself. Load it into the terminal first, from the `Gitcon` directory.
+
+macOS/Linux:
+
+```bash
+set -a; . ./.env; set +a
+```
+
+Windows PowerShell:
+
+```powershell
+Get-Content .env | Where-Object { $_ -match '^\s*[^#\s][^=]*=' } | ForEach-Object {
+  $k, $v = $_ -split '=', 2
+  Set-Item "env:$($k.Trim())" $v.Trim()
+}
+```
+
+Then run in the same terminal:
 
 ### macOS/Linux
 
@@ -639,8 +665,18 @@ postgres_data
 The volume is mounted at:
 
 ```text
-/var/lib/postgresql/data
+/var/lib/postgresql
 ```
+
+## Migrations
+
+Flyway creates and updates the schema when the backend starts. The migrations are in:
+
+```text
+src/main/resources/db/migration
+```
+
+To change the schema, add a new file such as `V3__add_example_column.sql`. Never edit a migration that has already run, because the backend will refuse to start.
 
 ---
 
@@ -708,7 +744,25 @@ The backend APIs can be tested using:
 
 ---
 
-# GitCon UI
+# Tests
+
+Docker must be running. No `.env` file or API keys are needed.
+
+```bash
+./mvnw verify
+```
+
+- Unit tests cover diff parsing, secret detection, GitHub pagination and request validation.
+- Integration tests run the whole application against a temporary PostgreSQL container, a fake GitHub server and a mocked Gemini client.
+- Migration tests check both an empty database and one created before Flyway.
+
+GitHub Actions runs the same command on every push to `main` and on every pull request.
+
+---
+
+# GitCon
+
+[![CI](https://github.com/RinzlerN26/Gitcon/actions/workflows/ci.yml/badge.svg)](https://github.com/RinzlerN26/Gitcon/actions/workflows/ci.yml) UI
 
 The frontend is maintained as a separate project:
 
