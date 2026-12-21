@@ -26,6 +26,7 @@ import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 
 @RestController
@@ -55,7 +56,8 @@ public class GithubController {
                         @ApiResponse(responseCode = "400", description = "Invalid request", content = @Content),
                         @ApiResponse(responseCode = "404", description = "Repository not found", content = @Content)
         })
-        public IssueResponse createIssue(@RequestBody CreateIssueRequest request, Authentication authentication) {
+        public IssueResponse createIssue(@Valid @RequestBody CreateIssueRequest request,
+                        Authentication authentication) {
                 Integer userId = (Integer) authentication.getPrincipal();
                 return githubService.createIssue(request, userId);
         }
@@ -98,7 +100,7 @@ public class GithubController {
         public ResponseEntity<PrResponse> createPullRequest(
                         @Parameter(description = "Repository owner", example = "octocat") @PathVariable String owner,
                         @Parameter(description = "Repository name", example = "Hello-World") @PathVariable String repo,
-                        @RequestBody CreatePrRequest request,
+                        @Valid @RequestBody CreatePrRequest request,
                         Authentication authentication) {
                 Integer userId = (Integer) authentication.getPrincipal();
                 return ResponseEntity.ok(

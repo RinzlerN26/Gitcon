@@ -17,6 +17,8 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -34,7 +36,7 @@ public class AuthController {
                         @ApiResponse(responseCode = "409", description = "Username already exists", content = @Content)
         })
         public ResponseEntity<AuthResponse> register(
-                        @RequestBody RegisterRequest request) {
+                        @Valid @RequestBody RegisterRequest request) {
 
                 String token = authService.register(
                                 request.getUsername(),
@@ -52,7 +54,7 @@ public class AuthController {
                         @ApiResponse(responseCode = "401", description = "Invalid username or password", content = @Content)
         })
         public ResponseEntity<AuthResponse> login(
-                        @RequestBody LoginRequest request) {
+                        @Valid @RequestBody LoginRequest request) {
 
                 String token = authService.login(
                                 request.getUsername(),
@@ -71,7 +73,7 @@ public class AuthController {
         })
         @SecurityRequirement(name = "bearerAuth")
         public ResponseEntity<Void> changePassword(
-                        @RequestBody ChangePasswordRequest request,
+                        @Valid @RequestBody ChangePasswordRequest request,
                         Authentication authentication) {
                 Integer userId = (Integer) authentication.getPrincipal();
 

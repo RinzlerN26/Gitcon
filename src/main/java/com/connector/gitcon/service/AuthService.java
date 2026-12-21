@@ -4,6 +4,7 @@ import com.connector.gitcon.entity.User;
 import com.connector.gitcon.exception.CustomServiceException;
 import com.connector.gitcon.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -27,7 +28,11 @@ public class AuthService {
                 .password(passwordEncoder.encode(password))
                 .build();
 
-        userRepository.save(user);
+        try {
+            userRepository.save(user);
+        } catch (DataIntegrityViolationException e) {
+            throw new CustomServiceException(HttpStatus.CONFLICT, "Username already exists");
+        }
 
         return jwtService.generateToken(
                 user.getId(),
@@ -72,5 +77,6 @@ public class AuthService {
         user.setPassword(passwordEncoder.encode(newPassword));
 
         userRepository.save(user);
+
     }
 }

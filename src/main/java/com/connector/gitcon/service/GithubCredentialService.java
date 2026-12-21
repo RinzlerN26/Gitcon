@@ -9,6 +9,7 @@ import com.connector.gitcon.repository.GithubCredentialRepository;
 import com.connector.gitcon.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
@@ -41,7 +42,12 @@ public class GithubCredentialService {
                                 .accessToken(encryptedToken)
                                 .build();
 
-                githubCredentialRepository.save(credential);
+                try {
+                        githubCredentialRepository.save(credential);
+                } catch (DataIntegrityViolationException e) {
+
+                        throw new CustomServiceException(HttpStatus.CONFLICT, "GitHub credential already exists");
+                }
 
                 return new GithubCredentialResponse(
                                 credential.getGithubUsername());
