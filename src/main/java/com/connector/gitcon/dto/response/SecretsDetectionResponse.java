@@ -15,6 +15,7 @@ public class SecretsDetectionResponse {
     private String author;
     private boolean secretsFound;
     private List<SecretFinding> findings;
+    private List<SkippedFile> skippedFiles;
     private String riskLevel;
     private String timestamp;
     private String scanId;

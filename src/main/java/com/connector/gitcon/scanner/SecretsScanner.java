@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 @Slf4j
 @Component
@@ -24,6 +25,10 @@ import java.util.Set;
 public class SecretsScanner implements SecurityScanner {
 
     private static final Set<String> RISK_LEVELS = Set.of("LOW", "MEDIUM", "HIGH", "CRITICAL");
+
+    public static final Pattern PRIVATE_KEY = Pattern.compile(
+            "(-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----)"
+                    + "(?:[\\s\\S]*?-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|[A-Za-z0-9+/=\\s]*)");
 
     private final GeminiClient geminiClient;
     private final ObjectMapper objectMapper;
@@ -36,9 +41,43 @@ public class SecretsScanner implements SecurityScanner {
     @Override
     public ScanSummary scan(ScannableContent content) {
 
-        String response = geminiClient.analyzeForSecrets(content.getContent());
+        String text = content.getContent();
+        String fileName = content.getFileName();
 
-        return parseResponse(response, content.getFileName());
+        List<SecretFinding> findings = new ArrayList<>(findPrivateKeys(text, fileName));
+
+        if (findings.isEmpty()) {
+            return parseResponse(geminiClient.analyzeForSecrets(text), fileName);
+        }
+
+        String remaining = PRIVATE_KEY.matcher(text)
+                .replaceAll(match -> "\n".repeat((int) countNewlines(match.group())));
+
+        if (!remaining.isBlank()) {
+            findings.addAll(
+                    parseResponse(geminiClient.analyzeForSecrets(remaining), fileName).getFindings());
+        }
+
+        return new ScanSummary(true, "CRITICAL", findings);
+    }
+
+    private List<SecretFinding> findPrivateKeys(String text, String fileName) {
+
+        return PRIVATE_KEY.matcher(text)
+                .results()
+                .map(match -> new SecretFinding(
+                        fileName,
+                        "PRIVATE_KEY",
+                        "CRITICAL",
+                        "Private key committed to the repository.",
+                        match.group(1),
+                        (int) countNewlines(text.substring(0, match.start())) + 1,
+                        "HIGH"))
+                .toList();
+    }
+
+    private long countNewlines(String text) {
+        return text.chars().filter(c -> c == '\n').count();
     }
 
     private ScanSummary parseResponse(String analysisResult,

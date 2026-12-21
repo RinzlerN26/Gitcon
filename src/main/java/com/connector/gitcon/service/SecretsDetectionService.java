@@ -7,6 +7,7 @@ import com.connector.gitcon.dto.response.ScanSummary;
 import com.connector.gitcon.dto.response.ScannableContent;
 import com.connector.gitcon.dto.response.SecretFinding;
 import com.connector.gitcon.dto.response.SecretsDetectionResponse;
+import com.connector.gitcon.dto.response.SkippedFile;
 import com.connector.gitcon.entity.ScanFinding;
 import com.connector.gitcon.entity.User;
 import com.connector.gitcon.exception.CustomServiceException;
@@ -30,6 +31,8 @@ import java.util.Map;
 @Service
 @RequiredArgsConstructor
 public class SecretsDetectionService {
+
+        private static final int GITHUB_COMMIT_FILE_LIMIT = 300;
 
         private final SecurityScannerFactory scannerFactory;
         private final SecurityScanService securityScanService;
@@ -73,15 +76,27 @@ public class SecretsDetectionService {
                                                 .author(commit.getCommit().getAuthor().getName())
                                                 .secretsFound(false)
                                                 .findings(new ArrayList<>())
+                                                .skippedFiles(new ArrayList<>())
                                                 .riskLevel("LOW")
                                                 .timestamp(LocalDateTime.now().format(DateTimeFormatter.ISO_DATE_TIME))
                                                 .scanId(scanId)
                                                 .build();
                         }
 
+                        List<SkippedFile> skippedFiles = new ArrayList<>();
+
+                        if (commit.getFiles().size() >= GITHUB_COMMIT_FILE_LIMIT) {
+                                skippedFiles.add(new SkippedFile(
+                                                "(more files)",
+                                                "Commit has 300 or more files, only the first 300 were scanned"));
+                        }
+
                         for (GithubCommitResponse.ChangedFile file : commit.getFiles()) {
                                 ScannableContent content = commitContentService.getScannableContent(file, token);
                                 if (content.isSkipped()) {
+                                        skippedFiles.add(new SkippedFile(
+                                                        content.getFileName(),
+                                                        content.getSkipReason()));
                                         continue;
                                 }
                                 if (content.getContent().isBlank()) {
@@ -93,7 +108,10 @@ public class SecretsDetectionService {
 
                                 riskLevels.add(summary.getRiskLevel());
                         }
-                        String overallRisk = calculateOverallRisk(riskLevels);
+
+                        String overallRisk = allFindings.isEmpty() && !skippedFiles.isEmpty()
+                                        ? "UNKNOWN"
+                                        : calculateOverallRisk(riskLevels);
 
                         SecretsDetectionResponse response = SecretsDetectionResponse.builder()
                                         .fileName("")
@@ -103,6 +121,7 @@ public class SecretsDetectionService {
                                                                         .getName())
                                         .secretsFound(!allFindings.isEmpty())
                                         .findings(allFindings)
+                                        .skippedFiles(skippedFiles)
                                         .riskLevel(overallRisk)
                                         .timestamp(
                                                         LocalDateTime.now()

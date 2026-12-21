@@ -65,7 +65,7 @@ public class AuthService {
                 user.getPassword())) {
 
             throw new CustomServiceException(
-                    HttpStatus.UNAUTHORIZED,
+                    HttpStatus.BAD_REQUEST,
                     "Current password is incorrect");
         }
 

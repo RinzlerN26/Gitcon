@@ -66,7 +66,8 @@ public class AuthController {
         @Operation(summary = "Change password", description = "Changes the password of the currently authenticated user")
         @ApiResponses({
                         @ApiResponse(responseCode = "200", description = "Password changed successfully"),
-                        @ApiResponse(responseCode = "401", description = "Authentication required or current password is incorrect")
+                        @ApiResponse(responseCode = "400", description = "Current password is incorrect"),
+                        @ApiResponse(responseCode = "401", description = "Authentication required")
         })
         @SecurityRequirement(name = "bearerAuth")
         public ResponseEntity<Void> changePassword(

@@ -3,6 +3,8 @@ package com.connector.gitcon.service;
 import com.connector.gitcon.client.GithubClient;
 import com.connector.gitcon.dto.response.GithubCommitResponse;
 import com.connector.gitcon.dto.response.ScannableContent;
+import com.connector.gitcon.scanner.SecretsScanner;
+
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -17,41 +19,62 @@ public class CommitContentService {
     public ScannableContent getScannableContent(
             GithubCommitResponse.ChangedFile file, String token) {
 
-        if (!fileTypeFilterService.isScannable(file.getFilename())) {
+        String fileName = file.getFilename();
+
+        if ("removed".equals(file.getStatus()) || fileTypeFilterService.isIgnored(fileName)) {
             return ScannableContent.builder()
-                    .fileName(file.getFilename())
-                    .skipped(true)
-                    .skipReason("Unsupported file type")
+                    .fileName(fileName)
+                    .content("")
                     .build();
         }
 
-        if (file.getPatch() != null && !file.getPatch().isBlank()) {
-            return extractPatch(file);
+        boolean hasPatch = file.getPatch() != null && !file.getPatch().isBlank();
+
+        ScannableContent content = hasPatch
+                ? extractPatch(file)
+                : downloadCompleteFile(file, token);
+
+        if (content.isSkipped() || content.getContent().isBlank()) {
+            return content;
         }
 
-        return downloadCompleteFile(file, token);
+        if (fileTypeFilterService.isKeyFile(fileName)
+                && !SecretsScanner.PRIVATE_KEY.matcher(content.getContent()).find()) {
+            return skipped(fileName, "Key file, review manually");
+        }
+
+        return content;
     }
 
     private ScannableContent downloadCompleteFile(
             GithubCommitResponse.ChangedFile file, String token) {
 
-        if (file.getContents_url() == null) {
+        String content = file.getContents_url() == null
+                ? null
+                : githubClient.downloadFile(file.getContents_url(), token);
 
-            return ScannableContent.builder()
-                    .fileName(file.getFilename())
-                    .content("")
-                    .patchBased(false)
-                    .fallbackUsed(true)
-                    .build();
+        if (content == null) {
+            return skipped(file.getFilename(), "Content not available from GitHub (file may be too large)");
         }
 
-        String content = githubClient.downloadFile(file.getContents_url(), token);
+        if (content.indexOf('\0') >= 0) {
+            return skipped(file.getFilename(), "Binary file");
+        }
 
         return ScannableContent.builder()
                 .fileName(file.getFilename())
                 .content(content)
                 .patchBased(false)
                 .fallbackUsed(true)
+                .build();
+    }
+
+    private ScannableContent skipped(String fileName, String reason) {
+        return ScannableContent.builder()
+                .fileName(fileName)
+                .content("")
+                .skipped(true)
+                .skipReason(reason)
                 .build();
     }
 

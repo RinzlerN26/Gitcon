@@ -1,7 +1,9 @@
 package com.connector.gitcon.exception;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.annotation.*;
 
 import com.connector.gitcon.dto.response.ErrorResponse;
@@ -26,6 +28,16 @@ public class GlobalExceptionHandler {
                                                 LocalDateTime.now(),
                                                 HttpStatus.BAD_GATEWAY.value(),
                                                 ex.getMessage()));
+        }
+
+        @ExceptionHandler(AuthenticationException.class)
+        public ResponseEntity<?> handleAuthenticationException(AuthenticationException ex) {
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .body(new ErrorResponse(
+                                                LocalDateTime.now(),
+                                                HttpStatus.UNAUTHORIZED.value(),
+                                                "Authentication required"));
         }
 
         @ExceptionHandler(Exception.class)

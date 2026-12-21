@@ -2,59 +2,37 @@ package com.connector.gitcon.service;
 
 import org.springframework.stereotype.Service;
 
+import java.util.Locale;
 import java.util.Set;
 
 @Service
 public class FileTypeFilterService {
-    private static final Set<String> SUPPORTED_EXTENSIONS = Set.of(
-            "java",
-            "kt",
-            "groovy",
-            "xml",
-            "properties",
-            "yml",
-            "yaml",
-            "json",
-            "js",
-            "ts",
-            "jsx",
-            "tsx",
-            "go",
-            "py",
-            "rb",
-            "php",
-            "cs",
-            "cpp",
-            "c",
-            "h",
-            "hpp",
-            "sql",
-            "sh",
-            "env",
-            "dockerfile",
-            "gradle",
-            "md");
 
-    public boolean isScannable(String filename) {
+    private static final Set<String> IGNORED_EXTENSIONS = Set.of(
+            "png", "jpg", "jpeg", "gif", "webp", "ico", "bmp",
+            "woff", "woff2", "ttf", "otf", "eot",
+            "mp3", "mp4", "webm", "mov", "wav");
 
-        if (filename == null || filename.isBlank()) {
-            return false;
-        }
+    private static final Set<String> KEY_FILE_EXTENSIONS = Set.of("pem", "key", "ppk");
 
-        String lower = filename.toLowerCase();
+    private static final Set<String> KEY_FILE_NAMES = Set.of(
+            "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519");
 
-        if (lower.endsWith("dockerfile")) {
-            return true;
-        }
+    public boolean isIgnored(String filePath) {
+        return IGNORED_EXTENSIONS.contains(extensionOf(filePath));
+    }
 
-        int index = lower.lastIndexOf('.');
+    public boolean isKeyFile(String filePath) {
+        return KEY_FILE_EXTENSIONS.contains(extensionOf(filePath))
+                || KEY_FILE_NAMES.contains(baseNameOf(filePath));
+    }
 
-        if (index == -1) {
-            return false;
-        }
+    private String baseNameOf(String filePath) {
+        return filePath.substring(filePath.lastIndexOf('/') + 1).toLowerCase(Locale.ROOT);
+    }
 
-        String extension = lower.substring(index + 1);
-
-        return SUPPORTED_EXTENSIONS.contains(extension);
+    private String extensionOf(String filePath) {
+        String name = baseNameOf(filePath);
+        return name.substring(name.lastIndexOf('.') + 1);
     }
 }

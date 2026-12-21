@@ -12,6 +12,7 @@ public class WebClientConfig {
         return WebClient.builder()
                 .baseUrl(githubConfig.getBaseUrl())
                 .defaultHeader("Accept", "application/vnd.github+json")
+                .codecs(codecs -> codecs.defaultCodecs().maxInMemorySize(16 * 1024 * 1024))
                 .build();
     }
 }

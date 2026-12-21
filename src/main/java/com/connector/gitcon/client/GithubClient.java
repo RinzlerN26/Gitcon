@@ -2,6 +2,7 @@ package com.connector.gitcon.client;
 
 import lombok.RequiredArgsConstructor;
 
+import java.net.URI;
 import java.util.Base64;
 import java.util.List;
 
@@ -135,7 +136,7 @@ public class GithubClient {
 
                 GithubFileContentResponse response = webClient
                                 .get()
-                                .uri(contentsUrl.replace("https://api.github.com", ""))
+                                .uri(URI.create(contentsUrl))
                                 .headers(headers -> headers.setBearerAuth(token))
                                 .retrieve()
                                 .onStatus(
@@ -146,8 +147,10 @@ public class GithubClient {
                                 .bodyToMono(GithubFileContentResponse.class)
                                 .block();
 
-                if (response == null || response.getContent() == null) {
-                        return "";
+                if (response == null
+                                || response.getContent() == null
+                                || "none".equals(response.getEncoding())) {
+                        return null;
                 }
 
                 byte[] decoded = Base64.getDecoder()
