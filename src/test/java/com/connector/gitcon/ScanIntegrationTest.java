@@ -15,137 +15,136 @@ import static org.mockito.Mockito.when;
 
 class ScanIntegrationTest extends AbstractIntegrationTest {
 
-    private static final String SHA = "abcdef1";
-    private static final String COMMIT_PATH = "/repos/octo/demo/commits/" + SHA;
+        private static final String SHA = "abcdef1";
+        private static final String COMMIT_PATH = "/repos/octo/demo/commits/" + SHA;
 
-    private static final String CLEAN = """
-            {"secretsFound": false, "riskLevel": "LOW", "findings": []}
-            """;
+        private static final String CLEAN = """
+                        {"secretsFound": false, "riskLevel": "LOW", "findings": []}
+                        """;
 
-    private static final String TEXT_FILE = """
-            {"filename": "app.py", "status": "modified",
-             "patch": "@@ -1,1 +10,2 @@\\n import os\\n+password = 'hunter2'"}
-            """;
+        private static final String TEXT_FILE = """
+                        {"filename": "app.py", "status": "modified",
+                         "patch": "@@ -1,1 +10,2 @@\\n import os\\n+password = 'hunter2'"}
+                        """;
 
-    @Test
-    void cleanCommitIsReportedAndSavedAsClean() {
-        User user = createUserWithGithub();
-        githubReturnsCommitWith(TEXT_FILE);
-        when(geminiClient.analyzeForSecrets(anyString())).thenReturn(CLEAN);
+        @Test
+        void cleanCommitIsReportedAndSavedAsClean() {
+                User user = createUserWithGithub();
+                githubReturnsCommitWith(TEXT_FILE);
+                when(geminiClient.analyzeForSecrets(anyString())).thenReturn(CLEAN);
 
-        scan(user).expectStatus().isOk().expectBody()
-                .jsonPath("$.secretsFound").isEqualTo(false)
-                .jsonPath("$.riskLevel").isEqualTo("LOW");
+                scan(user).expectStatus().isOk().expectBody()
+                                .jsonPath("$.secretsFound").isEqualTo(false)
+                                .jsonPath("$.riskLevel").isEqualTo("LOW");
 
-        history(user)
-                .jsonPath("$.length()").isEqualTo(1)
-                .jsonPath("$[0].status").isEqualTo("COMPLETED")
-                .jsonPath("$[0].skippedFiles.length()").isEqualTo(0);
-    }
+                history(user)
+                                .jsonPath("$.length()").isEqualTo(1)
+                                .jsonPath("$[0].status").isEqualTo("COMPLETED")
+                                .jsonPath("$[0].skippedFiles.length()").isEqualTo(0);
+        }
 
-    @Test
-    void foundSecretIsReportedWithItsRealLine() {
-        User user = createUserWithGithub();
-        githubReturnsCommitWith(TEXT_FILE);
-        when(geminiClient.analyzeForSecrets(anyString())).thenReturn("""
-                {"secretsFound": true, "riskLevel": "HIGH", "findings": [{
-                  "secretType": "PASSWORD", "severity": "HIGH", "description": "Hardcoded password",
-                  "lineContext": "password = 'hunter2'", "lineNumber": 1, "confidence": "HIGH"}]}
-                """);
+        @Test
+        void foundSecretIsReportedWithItsRealLine() {
+                User user = createUserWithGithub();
+                githubReturnsCommitWith(TEXT_FILE);
+                when(geminiClient.analyzeForSecrets(anyString())).thenReturn("""
+                                {"secretsFound": true, "riskLevel": "HIGH", "findings": [{
+                                  "secretType": "PASSWORD", "severity": "HIGH", "description": "Hardcoded password",
+                                  "lineContext": "password = 'hunter2'", "lineNumber": 1, "confidence": "HIGH"}]}
+                                """);
 
-        scan(user).expectStatus().isOk().expectBody()
-                .jsonPath("$.secretsFound").isEqualTo(true)
-                .jsonPath("$.riskLevel").isEqualTo("HIGH")
-                .jsonPath("$.findings[0].fileName").isEqualTo("app.py")
-                .jsonPath("$.findings[0].lineNumber").isEqualTo(11);
+                scan(user).expectStatus().isOk().expectBody()
+                                .jsonPath("$.secretsFound").isEqualTo(true)
+                                .jsonPath("$.riskLevel").isEqualTo("HIGH")
+                                .jsonPath("$.findings[0].fileName").isEqualTo("app.py")
+                                .jsonPath("$.findings[0].lineNumber").isEqualTo(11);
 
-        history(user).jsonPath("$[0].totalFindings").isEqualTo(1);
-    }
+                history(user).jsonPath("$[0].totalFindings").isEqualTo(1);
+        }
 
-    @Test
-    void skippedFileMakesTheScanIncompleteInResultAndHistory() {
-        User user = createUserWithGithub();
-        githubReturnsCommitWith("""
-                {"filename": "tool.exe", "status": "added", "contents_url": "%s/contents/tool.exe"}
-                """.formatted(github.url()));
-        // "TVoAAQ==" is a few binary bytes: M Z 0 1
-        github.reply("/contents/tool.exe", 200, """
-                {"encoding": "base64", "content": "TVoAAQ=="}
-                """);
+        @Test
+        void skippedFileMakesTheScanIncompleteInResultAndHistory() {
+                User user = createUserWithGithub();
+                githubReturnsCommitWith("""
+                                {"filename": "tool.exe", "status": "added", "contents_url": "%s/contents/tool.exe"}
+                                """.formatted(github.url()));
+                github.reply("/contents/tool.exe", 200, """
+                                {"encoding": "base64", "content": "TVoAAQ=="}
+                                """);
 
-        scan(user).expectStatus().isOk().expectBody()
-                .jsonPath("$.riskLevel").isEqualTo("UNKNOWN")
-                .jsonPath("$.skippedFiles[0].fileName").isEqualTo("tool.exe");
+                scan(user).expectStatus().isOk().expectBody()
+                                .jsonPath("$.riskLevel").isEqualTo("UNKNOWN")
+                                .jsonPath("$.skippedFiles[0].fileName").isEqualTo("tool.exe");
 
-        history(user)
-                .jsonPath("$[0].status").isEqualTo("COMPLETED")
-                .jsonPath("$[0].skippedFiles[0].fileName").isEqualTo("tool.exe")
-                .jsonPath("$[0].skippedFiles[0].reason").isEqualTo("Binary file");
-    }
+                history(user)
+                                .jsonPath("$[0].status").isEqualTo("COMPLETED")
+                                .jsonPath("$[0].skippedFiles[0].fileName").isEqualTo("tool.exe")
+                                .jsonPath("$[0].skippedFiles[0].reason").isEqualTo("Binary file");
+        }
 
-    @Test
-    void geminiFailureIsNeverReportedAsClean() {
-        User user = createUserWithGithub();
-        githubReturnsCommitWith(TEXT_FILE);
-        when(geminiClient.analyzeForSecrets(anyString()))
-                .thenThrow(new AiAnalysisException("AI analysis failed", new RuntimeException()));
+        @Test
+        void geminiFailureIsNeverReportedAsClean() {
+                User user = createUserWithGithub();
+                githubReturnsCommitWith(TEXT_FILE);
+                when(geminiClient.analyzeForSecrets(anyString()))
+                                .thenThrow(new AiAnalysisException("AI analysis failed", new RuntimeException()));
 
-        expectFailedScan(user);
-    }
+                expectFailedScan(user);
+        }
 
-    @ParameterizedTest
-    @ValueSource(strings = { "", "Sorry, I cannot help with that.", "{}" })
-    void unusableGeminiAnswerIsNeverReportedAsClean(String answer) {
-        User user = createUserWithGithub();
-        githubReturnsCommitWith(TEXT_FILE);
-        when(geminiClient.analyzeForSecrets(anyString())).thenReturn(answer);
+        @ParameterizedTest
+        @ValueSource(strings = { "", "Sorry, I cannot help with that.", "{}" })
+        void unusableGeminiAnswerIsNeverReportedAsClean(String answer) {
+                User user = createUserWithGithub();
+                githubReturnsCommitWith(TEXT_FILE);
+                when(geminiClient.analyzeForSecrets(anyString())).thenReturn(answer);
 
-        expectFailedScan(user);
-    }
+                expectFailedScan(user);
+        }
 
-    @Test
-    void githubFailureIsNeverReportedAsClean() {
-        User user = createUserWithGithub();
-        github.reply(COMMIT_PATH, 500, "{\"message\":\"Server Error\"}");
+        @Test
+        void githubFailureIsNeverReportedAsClean() {
+                User user = createUserWithGithub();
+                github.reply(COMMIT_PATH, 500, "{\"message\":\"Server Error\"}");
 
-        expectFailedScan(user);
-    }
+                expectFailedScan(user);
+        }
 
-    @Test
-    void usersSeeOnlyTheirOwnHistory() {
-        User owner = createUserWithGithub();
-        User other = createUserWithGithub();
-        githubReturnsCommitWith(TEXT_FILE);
-        when(geminiClient.analyzeForSecrets(anyString())).thenReturn(CLEAN);
+        @Test
+        void usersSeeOnlyTheirOwnHistory() {
+                User owner = createUserWithGithub();
+                User other = createUserWithGithub();
+                githubReturnsCommitWith(TEXT_FILE);
+                when(geminiClient.analyzeForSecrets(anyString())).thenReturn(CLEAN);
 
-        scan(owner).expectStatus().isOk();
+                scan(owner).expectStatus().isOk();
 
-        history(owner).jsonPath("$.length()").isEqualTo(1);
-        history(other).jsonPath("$.length()").isEqualTo(0);
-    }
+                history(owner).jsonPath("$.length()").isEqualTo(1);
+                history(other).jsonPath("$.length()").isEqualTo(0);
+        }
 
-    private void expectFailedScan(User user) {
-        scan(user).expectStatus().isEqualTo(502).expectBody()
-                .jsonPath("$.secretsFound").doesNotExist()
-                .jsonPath("$.message").isNotEmpty();
+        private void expectFailedScan(User user) {
+                scan(user).expectStatus().isEqualTo(502).expectBody()
+                                .jsonPath("$.secretsFound").doesNotExist()
+                                .jsonPath("$.message").isNotEmpty();
 
-        history(user)
-                .jsonPath("$.length()").isEqualTo(1)
-                .jsonPath("$[0].status").isEqualTo("FAILED");
-    }
+                history(user)
+                                .jsonPath("$.length()").isEqualTo(1)
+                                .jsonPath("$[0].status").isEqualTo("FAILED");
+        }
 
-    private void githubReturnsCommitWith(String fileJson) {
-        github.reply(COMMIT_PATH, 200, """
-                {"sha": "%s", "commit": {"message": "demo", "author": {"name": "Octo"}}, "files": [%s]}
-                """.formatted(SHA, fileJson));
-    }
+        private void githubReturnsCommitWith(String fileJson) {
+                github.reply(COMMIT_PATH, 200, """
+                                {"sha": "%s", "commit": {"message": "demo", "author": {"name": "Octo"}}, "files": [%s]}
+                                """.formatted(SHA, fileJson));
+        }
 
-    private WebTestClient.ResponseSpec scan(User user) {
-        return post("/api/security/scan-secrets", tokenOf(user), Map.of(
-                "owner", "octo", "repository", "demo", "commitHash", SHA, "scanType", "SECRETS"));
-    }
+        private WebTestClient.ResponseSpec scan(User user) {
+                return post("/api/security/scan-secrets", tokenOf(user), Map.of(
+                                "owner", "octo", "repository", "demo", "commitHash", SHA, "scanType", "SECRETS"));
+        }
 
-    private WebTestClient.BodyContentSpec history(User user) {
-        return get("/api/security/scans/history", tokenOf(user)).expectStatus().isOk().expectBody();
-    }
+        private WebTestClient.BodyContentSpec history(User user) {
+                return get("/api/security/scans/history", tokenOf(user)).expectStatus().isOk().expectBody();
+        }
 }
