@@ -1,5 +1,6 @@
 package com.connector.gitcon;
 
+import com.connector.gitcon.dto.response.ScanStartedResponse;
 import com.connector.gitcon.entity.User;
 import com.connector.gitcon.exception.AiAnalysisException;
 
@@ -12,6 +13,8 @@ import java.util.Map;
 
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
+import static org.awaitility.Awaitility.await;
+import java.time.Duration;
 
 class ScanIntegrationTest extends AbstractIntegrationTest {
 
@@ -33,7 +36,7 @@ class ScanIntegrationTest extends AbstractIntegrationTest {
                 githubReturnsCommitWith(TEXT_FILE);
                 when(geminiClient.analyzeForSecrets(anyString())).thenReturn(CLEAN);
 
-                scan(user).expectStatus().isOk().expectBody()
+                scan(user)
                                 .jsonPath("$.secretsFound").isEqualTo(false)
                                 .jsonPath("$.riskLevel").isEqualTo("LOW");
 
@@ -53,8 +56,7 @@ class ScanIntegrationTest extends AbstractIntegrationTest {
                                   "lineContext": "password = 'hunter2'", "lineNumber": 1, "confidence": "HIGH"}]}
                                 """);
 
-                scan(user).expectStatus().isOk().expectBody()
-                                .jsonPath("$.secretsFound").isEqualTo(true)
+                scan(user).jsonPath("$.secretsFound").isEqualTo(true)
                                 .jsonPath("$.riskLevel").isEqualTo("HIGH")
                                 .jsonPath("$.findings[0].fileName").isEqualTo("app.py")
                                 .jsonPath("$.findings[0].lineNumber").isEqualTo(11);
@@ -72,8 +74,7 @@ class ScanIntegrationTest extends AbstractIntegrationTest {
                                 {"encoding": "base64", "content": "TVoAAQ=="}
                                 """);
 
-                scan(user).expectStatus().isOk().expectBody()
-                                .jsonPath("$.riskLevel").isEqualTo("UNKNOWN")
+                scan(user).jsonPath("$.riskLevel").isEqualTo("UNKNOWN")
                                 .jsonPath("$.skippedFiles[0].fileName").isEqualTo("tool.exe");
 
                 history(user)
@@ -117,16 +118,17 @@ class ScanIntegrationTest extends AbstractIntegrationTest {
                 githubReturnsCommitWith(TEXT_FILE);
                 when(geminiClient.analyzeForSecrets(anyString())).thenReturn(CLEAN);
 
-                scan(owner).expectStatus().isOk();
+                scan(owner);
 
                 history(owner).jsonPath("$.length()").isEqualTo(1);
                 history(other).jsonPath("$.length()").isEqualTo(0);
         }
 
         private void expectFailedScan(User user) {
-                scan(user).expectStatus().isEqualTo(502).expectBody()
-                                .jsonPath("$.secretsFound").doesNotExist()
-                                .jsonPath("$.message").isNotEmpty();
+                scan(user)
+                                .jsonPath("$.status").isEqualTo("FAILED")
+                                .jsonPath("$.riskLevel").isEmpty()
+                                .jsonPath("$.errorMessage").isNotEmpty();
 
                 history(user)
                                 .jsonPath("$.length()").isEqualTo(1)
@@ -139,9 +141,21 @@ class ScanIntegrationTest extends AbstractIntegrationTest {
                                 """.formatted(SHA, fileJson));
         }
 
-        private WebTestClient.ResponseSpec scan(User user) {
-                return post("/api/security/scan-secrets", tokenOf(user), Map.of(
-                                "owner", "octo", "repository", "demo", "commitHash", SHA, "scanType", "SECRETS"));
+        private WebTestClient.BodyContentSpec scan(User user) {
+                String scanId = post("/api/security/scan-secrets", tokenOf(user), Map.of(
+                                "owner", "octo", "repository", "demo", "commitHash", SHA, "scanType", "SECRETS"))
+                                .expectStatus().isAccepted()
+                                .expectBody(ScanStartedResponse.class)
+                                .returnResult().getResponseBody().scanId();
+
+                await().atMost(Duration.ofSeconds(10)).untilAsserted(
+                                () -> scanResult(user, scanId).jsonPath("$.completedAt").isNotEmpty());
+
+                return scanResult(user, scanId);
+        }
+
+        private WebTestClient.BodyContentSpec scanResult(User user, String scanId) {
+                return get("/api/security/scans/" + scanId, tokenOf(user)).expectStatus().isOk().expectBody();
         }
 
         private WebTestClient.BodyContentSpec history(User user) {

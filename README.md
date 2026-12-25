@@ -623,7 +623,15 @@ Example:
 }
 ```
 
-The endpoint analyzes commit content using an AI model to identify potential hardcoded secrets.
+The scan runs in the background. The endpoint returns `202 Accepted` with a scan ID, or `503` when too many scans are already waiting.
+
+## Get Scan Progress and Result
+
+```http
+GET /api/security/scans/{scanId}
+```
+
+Returns the status (`RUNNING`, `COMPLETED` or `FAILED`), the number of scanned files, and the findings once the scan is complete.
 
 ---
 

@@ -3,6 +3,9 @@ package com.connector.gitcon.client;
 import com.connector.gitcon.exception.AiAnalysisException;
 import com.connector.gitcon.exception.UpstreamTimeoutException;
 import com.google.genai.Client;
+import com.google.genai.errors.ApiException;
+import java.util.concurrent.ExecutionException;
+
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
@@ -20,6 +23,8 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class GeminiClient {
 
+  private static final int MAX_ATTEMPTS = 3;
+
   @Value("${gemini.api-key}")
   private String apiKey;
 
@@ -29,11 +34,14 @@ public class GeminiClient {
   @Value("${gemini.call-timeout}")
   private Duration callTimeout;
 
+  @Value("${gemini.retry-delay}")
+  private Duration retryDelay;
+
   private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
   private Client client;
 
-  private void initializeClient() {
+  private synchronized void initializeClient() {
     if (client == null) {
       client = Client.builder()
           .apiKey(apiKey)
@@ -51,7 +59,7 @@ public class GeminiClient {
 
       String prompt = buildSecretsDetectionPrompt(commitContent);
 
-      String result = generateWithinTimeLimit(prompt);
+      String result = generateWithRetry(prompt);
 
       log.info("Secrets analysis completed successfully");
 
@@ -76,6 +84,28 @@ public class GeminiClient {
           "AI analysis failed, scan could not be completed",
           e);
     }
+  }
+
+  private String generateWithRetry(String prompt) throws Exception {
+
+    for (int attempt = 1;; attempt++) {
+      try {
+        return generateWithinTimeLimit(prompt);
+      } catch (ExecutionException e) {
+
+        if (attempt == MAX_ATTEMPTS || !isTemporary(e.getCause())) {
+          throw e;
+        }
+
+        log.warn("Gemini is busy, attempt {} of {} failed", attempt, MAX_ATTEMPTS);
+        Thread.sleep(retryDelay.multipliedBy(attempt));
+      }
+    }
+  }
+
+  private boolean isTemporary(Throwable error) {
+    return error instanceof ApiException apiError
+        && (apiError.code() == 429 || apiError.code() == 503);
   }
 
   private String generateWithinTimeLimit(String prompt) throws Exception {

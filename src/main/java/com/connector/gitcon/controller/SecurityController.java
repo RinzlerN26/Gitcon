@@ -1,7 +1,7 @@
 package com.connector.gitcon.controller;
 
 import com.connector.gitcon.dto.request.SecretsDetectionRequest;
-import com.connector.gitcon.dto.response.SecretsDetectionResponse;
+import com.connector.gitcon.dto.response.ScanStartedResponse;
 import com.connector.gitcon.service.SecretsDetectionService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -28,14 +28,14 @@ public class SecurityController {
     private final SecretsDetectionService secretsDetectionService;
 
     @PostMapping("/scan-secrets")
-    @Operation(summary = "Scan code for secrets", description = "Scans source code for exposed API keys, passwords, tokens and other sensitive credentials.")
+    @Operation(summary = "Start a secrets scan", description = "Starts a background scan of a commit and returns its scan ID. Use the scan ID to get progress and results.")
     @ApiResponses({
-            @ApiResponse(responseCode = "200", description = "Scan completed successfully"),
+            @ApiResponse(responseCode = "202", description = "Scan started"),
             @ApiResponse(responseCode = "400", description = "Invalid request", content = @Content),
-            @ApiResponse(responseCode = "500", description = "Internal server error", content = @Content),
-            @ApiResponse(responseCode = "502", description = "GitHub or AI analysis failed, scan not completed", content = @Content)
+            @ApiResponse(responseCode = "404", description = "GitHub credential not found", content = @Content),
+            @ApiResponse(responseCode = "503", description = "Too many scans are running", content = @Content)
     })
-    public ResponseEntity<SecretsDetectionResponse> scanForSecrets(
+    public ResponseEntity<ScanStartedResponse> scanForSecrets(
             @Valid @RequestBody SecretsDetectionRequest request,
             Authentication authentication) {
         Integer userId = (Integer) authentication.getPrincipal();
@@ -46,14 +46,7 @@ public class SecurityController {
                 request.getRepository(),
                 request.getCommitHash());
 
-        SecretsDetectionResponse response = secretsDetectionService.scanForSecrets(request, userId);
-
-        if (response.isSecretsFound()) {
-            log.warn("Secrets found in file");
-        } else {
-            log.info("No secrets detected");
-        }
-
-        return ResponseEntity.ok(response);
+        return ResponseEntity.accepted()
+                .body(secretsDetectionService.startScan(request, userId));
     }
 }

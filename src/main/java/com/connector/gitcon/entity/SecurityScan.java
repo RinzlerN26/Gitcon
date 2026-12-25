@@ -65,10 +65,26 @@ public class SecurityScan {
     @Column(name = "skipped_files", columnDefinition = "jsonb")
     private List<SkippedFile> skippedFiles;
 
+    @Column(name = "total_files")
+    private Integer totalFiles;
+
+    @Column(name = "scanned_files", nullable = false)
+    private int scannedFiles;
+
+    @Column(name = "risk_level", length = 30)
+    private String riskLevel;
+
+    @Column(columnDefinition = "TEXT")
+    private String author;
+
+    @Column(name = "error_message", columnDefinition = "TEXT")
+    private String errorMessage;
+
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
 
     @OneToMany(mappedBy = "scan", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OrderBy("id")
     @Builder.Default
     private List<ScanFinding> findings = new ArrayList<>();
 

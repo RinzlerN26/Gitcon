@@ -18,6 +18,8 @@ public interface SecurityScanRepository
 
         Optional<SecurityScan> findByScanId(String scanId);
 
+        Optional<SecurityScan> findByScanIdAndUser_Id(String scanId, Integer userId);
+
         List<SecurityScan> findByOwnerAndRepositoryOrderByCreatedAtDesc(
                         String owner,
                         String repository);
@@ -34,6 +36,11 @@ public interface SecurityScanRepository
 
         @Modifying
         @Transactional
-        @Query("UPDATE SecurityScan s SET s.status = :newStatus, s.completedAt = :time WHERE s.status = :oldStatus")
-        int changeStatus(ScanStatus oldStatus, ScanStatus newStatus, LocalDateTime time);
+        @Query("UPDATE SecurityScan s SET s.status = :newStatus, s.completedAt = :time, s.errorMessage = :errorMessage WHERE s.status = :oldStatus")
+        int changeStatus(ScanStatus oldStatus, ScanStatus newStatus, LocalDateTime time, String errorMessage);
+
+        @Modifying
+        @Transactional
+        @Query("UPDATE SecurityScan s SET s.scannedFiles = :scannedFiles, s.totalFiles = :totalFiles WHERE s.scanId = :scanId")
+        void updateProgress(String scanId, int scannedFiles, int totalFiles);
 }
