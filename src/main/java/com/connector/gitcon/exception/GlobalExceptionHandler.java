@@ -84,6 +84,15 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                                                 ex.getMessage()));
         }
 
+        @ExceptionHandler(UpstreamTimeoutException.class)
+        public ResponseEntity<?> handleUpstreamTimeoutException(UpstreamTimeoutException ex) {
+                return ResponseEntity.status(HttpStatus.GATEWAY_TIMEOUT).body(
+                                new ErrorResponse(
+                                                LocalDateTime.now(),
+                                                HttpStatus.GATEWAY_TIMEOUT.value(),
+                                                ex.getMessage()));
+        }
+
         @ExceptionHandler(AuthenticationException.class)
         public ResponseEntity<?> handleAuthenticationException(AuthenticationException ex) {
                 return ResponseEntity.status(HttpStatus.UNAUTHORIZED)

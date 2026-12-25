@@ -46,10 +46,10 @@ class MigrationTest {
     @Test
     void appRefusesToStartWhenAColumnIsMissing() throws SQLException {
         String url = createDatabaseFromBeforeFlyway("migration_broken");
-        TestPostgres.execute(url, "ALTER TABLE scan_findings DROP COLUMN line_context");
+        TestPostgres.execute(url, "ALTER TABLE scan_findings DROP COLUMN confidence");
 
         assertThatThrownBy(() -> startApp(url).close())
-                .hasStackTraceContaining("missing column [line_context]");
+                .hasStackTraceContaining("missing column [confidence]");
     }
 
     private String createDatabaseFromBeforeFlyway(String name) throws SQLException {

@@ -14,9 +14,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
 import java.util.regex.Pattern;
 
 @Slf4j
@@ -24,16 +24,15 @@ import java.util.regex.Pattern;
 @RequiredArgsConstructor
 public class SecretsScanner implements SecurityScanner {
 
-    private static final Set<String> RISK_LEVELS = Set.of("LOW", "MEDIUM", "HIGH", "CRITICAL");
-
-    public static final Pattern PRIVATE_KEY = Pattern.compile(
-            "(-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----)"
-                    + "(?:[\\s\\S]*?-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|[A-Za-z0-9+/=\\s]*)");
+    private static final List<String> RISK_LEVELS = List.of("LOW", "MEDIUM", "HIGH", "CRITICAL");
 
     private static final Pattern LINE_PREFIX = Pattern.compile("(?m)^[ \\t]*\\d+\\| ?");
 
     private final GeminiClient geminiClient;
     private final ObjectMapper objectMapper;
+
+    private record AiAnalysis(String riskLevel, List<SecretFinding> findings, List<String> secretValues) {
+    }
 
     @Override
     public ScannerType getScannerType() {
@@ -43,46 +42,30 @@ public class SecretsScanner implements SecurityScanner {
     @Override
     public ScanSummary scan(ScannableContent content) {
 
-        String text = content.getContent();
+        KnownSecretDetector.Detection known = KnownSecretDetector.detect(content);
 
-        List<SecretFinding> findings = new ArrayList<>(findPrivateKeys(content));
+        List<SecretFinding> findings = new ArrayList<>(known.findings());
+        String riskLevel = "LOW";
 
-        if (findings.isEmpty()) {
-            return analyze(text, content);
+        for (SecretFinding finding : findings) {
+            riskLevel = higherRisk(riskLevel, finding.getSeverity());
         }
 
-        String remaining = PRIVATE_KEY.matcher(text)
-                .replaceAll(match -> "\n".repeat(countNewlines(match.group())));
-
-        if (!remaining.isBlank()) {
-            findings.addAll(analyze(remaining, content).getFindings());
+        if (!known.redactedText().isBlank()) {
+            AiAnalysis analysis = analyze(known.redactedText(), content);
+            findings.addAll(analysis.findings());
+            riskLevel = higherRisk(riskLevel, analysis.riskLevel());
+            SecretMasker.mask(findings, analysis.secretValues());
         }
 
-        return new ScanSummary(true, "CRITICAL", findings);
+        return new ScanSummary(!findings.isEmpty(), riskLevel, findings);
     }
 
-    private List<SecretFinding> findPrivateKeys(ScannableContent content) {
-
-        String text = content.getContent();
-
-        return PRIVATE_KEY.matcher(text)
-                .results()
-                .map(match -> new SecretFinding(
-                        content.getFileName(),
-                        "PRIVATE_KEY",
-                        "CRITICAL",
-                        "Private key committed to the repository.",
-                        match.group(1),
-                        content.realLineNumber(countNewlines(text.substring(0, match.start()))),
-                        "HIGH"))
-                .toList();
+    private String higherRisk(String first, String second) {
+        return RISK_LEVELS.indexOf(first) >= RISK_LEVELS.indexOf(second) ? first : second;
     }
 
-    private int countNewlines(String text) {
-        return (int) text.chars().filter(c -> c == '\n').count();
-    }
-
-    private ScanSummary analyze(String text, ScannableContent content) {
+    private AiAnalysis analyze(String text, ScannableContent content) {
 
         String[] lines = text.split("\n", -1);
         StringBuilder numbered = new StringBuilder();
@@ -133,7 +116,7 @@ public class SecretsScanner implements SecurityScanner {
         return line.replaceAll("\\s+", " ").strip();
     }
 
-    private ScanSummary parseResponse(String analysisResult,
+    private AiAnalysis parseResponse(String analysisResult,
             String[] lines,
             ScannableContent content) {
 
@@ -172,9 +155,21 @@ public class SecretsScanner implements SecurityScanner {
         }
 
         List<SecretFinding> findings = new ArrayList<>();
+        List<String> secretValues = new ArrayList<>();
 
         findingsNode.forEach(node -> {
+            String secretValue = node.path("secretValue").asText().strip();
+
+            if (KnownSecretDetector.isMarker(secretValue)) {
+                return;
+            }
+
             String lineContext = LINE_PREFIX.matcher(node.path("lineContext").asText()).replaceAll("");
+
+            boolean canBeMasked = lineContext.contains(secretValue)
+                    && Arrays.stream(lines).anyMatch(line -> line.contains(secretValue));
+
+            secretValues.add(canBeMasked ? secretValue : "");
 
             findings.add(new SecretFinding(
                     fileName,
@@ -186,10 +181,12 @@ public class SecretsScanner implements SecurityScanner {
                     node.path("confidence").asText("MEDIUM")));
         });
 
-        return new ScanSummary(
-                secretsFound,
-                riskLevel,
-                findings);
+        boolean onlyKnownSecrets = secretsFound && findings.isEmpty();
+
+        return new AiAnalysis(
+                onlyKnownSecrets ? "LOW" : riskLevel,
+                findings,
+                secretValues);
     }
 
     private AiAnalysisException invalidResponse(String fileName, String reason) {

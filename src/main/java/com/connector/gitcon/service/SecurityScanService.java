@@ -11,7 +11,9 @@ import com.connector.gitcon.exception.CustomServiceException;
 import com.connector.gitcon.repository.SecurityScanRepository;
 import com.connector.gitcon.repository.UserRepository;
 
+import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -22,6 +24,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class SecurityScanService {
@@ -29,6 +32,17 @@ public class SecurityScanService {
     private final SecurityScanRepository securityScanRepository;
 
     private final UserRepository userRepository;
+
+    @PostConstruct
+    void failInterruptedScans() {
+
+        int count = securityScanRepository.changeStatus(
+                ScanStatus.RUNNING, ScanStatus.FAILED, LocalDateTime.now());
+
+        if (count > 0) {
+            log.warn("Marked {} interrupted scans as failed", count);
+        }
+    }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public String startScan(

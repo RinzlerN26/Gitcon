@@ -65,11 +65,13 @@ GitCon/
 
 ## Security
 
-- Commit-based scanning for API keys, tokens and hardcoded credentials using Gemini
-- Private keys are detected locally and never sent to Gemini
+- Hybrid commit scanning: known secret formats are detected locally, everything else is analyzed with Gemini
+- Private keys, GitHub, AWS access key, Google, Slack and Stripe tokens, and connection strings with passwords are redacted before the code is sent to Gemini
+- Secrets without a known format, such as plain passwords, are still sent to Gemini because only the AI can recognize them
+- Secret values are masked before findings are saved or returned; if a value cannot be masked reliably, the code line is hidden
 - Findings point to the real line number in the file
 - Files that could not be scanned are listed, and the scan is marked incomplete
-- A failed AI or GitHub call fails the scan, it is never reported as clean
+- A failed or timed out AI or GitHub call fails the scan, it is never reported as clean
 - GitHub tokens are encrypted at rest with AES-GCM
 
 ## Web Dashboard

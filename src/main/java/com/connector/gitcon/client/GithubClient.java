@@ -1,12 +1,16 @@
 package com.connector.gitcon.client;
 
 import lombok.RequiredArgsConstructor;
+import reactor.core.publisher.Mono;
 
 import java.net.URI;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.concurrent.TimeoutException;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
@@ -24,6 +28,8 @@ import com.connector.gitcon.dto.response.PageResponse;
 import com.connector.gitcon.dto.response.PrResponse;
 import com.connector.gitcon.dto.response.RepoResponse;
 import com.connector.gitcon.exception.GithubApiException;
+import com.connector.gitcon.exception.UpstreamTimeoutException;
+import io.netty.channel.ConnectTimeoutException;
 
 @Component
 @RequiredArgsConstructor
@@ -33,6 +39,9 @@ public class GithubClient {
         private static final int MAX_ISSUE_PAGES = 10;
 
         private final WebClient webClient;
+
+        @Value("${github.call-timeout}")
+        private Duration callTimeout = Duration.ofSeconds(30);
 
         public List<RepoResponse> getUserRepositories(String token) {
 
@@ -62,6 +71,7 @@ public class GithubClient {
                                                                 .map(body -> new GithubApiException(
                                                                                 "GitHub API Error: " + body)))
                                 .bodyToMono(IssueResponse.class)
+                                .transform(this::withTimeLimit)
                                 .block();
         }
 
@@ -123,6 +133,7 @@ public class GithubClient {
                                                                 .map(body -> new GithubApiException(
                                                                                 "GitHub API Error: " + body)))
                                 .toEntityList(itemType)
+                                .transform(this::withTimeLimit)
                                 .block();
 
                 boolean hasMore = response.getHeaders()
@@ -146,6 +157,7 @@ public class GithubClient {
                                                                                 "GitHub API Error: " + body)))
                                 .bodyToMono(GithubPullRequestResponse.class)
                                 .map(this::mapPullRequest)
+                                .transform(this::withTimeLimit)
                                 .block();
         }
 
@@ -166,6 +178,7 @@ public class GithubClient {
                                                                 .map(body -> new GithubApiException(
                                                                                 "GitHub API Error: " + body)))
                                 .bodyToMono(GithubCommitResponse.class)
+                                .transform(this::withTimeLimit)
                                 .block();
         }
 
@@ -182,6 +195,7 @@ public class GithubClient {
                                                                 .map(body -> new GithubApiException(
                                                                                 "GitHub API Error: " + body)))
                                 .bodyToMono(GithubFileContentResponse.class)
+                                .transform(this::withTimeLimit)
                                 .block();
 
                 if (response == null
@@ -194,6 +208,18 @@ public class GithubClient {
                                 .decode(response.getContent().replace("\n", ""));
 
                 return new String(decoded);
+        }
+
+        private <T> Mono<T> withTimeLimit(Mono<T> call) {
+                return call
+                                .timeout(callTimeout)
+                                .onErrorMap(this::isTimeout, e -> new UpstreamTimeoutException(
+                                                "GitHub did not respond in time, please try again"));
+        }
+
+        private boolean isTimeout(Throwable error) {
+                return error instanceof TimeoutException
+                                || error.getCause() instanceof ConnectTimeoutException;
         }
 
         private IssueResponse mapIssue(GithubIssueResponse res) {

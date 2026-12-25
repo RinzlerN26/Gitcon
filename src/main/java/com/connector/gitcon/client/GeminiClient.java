@@ -1,10 +1,17 @@
 package com.connector.gitcon.client;
 
 import com.connector.gitcon.exception.AiAnalysisException;
+import com.connector.gitcon.exception.UpstreamTimeoutException;
 import com.google.genai.Client;
-import com.google.genai.types.GenerateContentResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.time.Duration;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.Future;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -18,6 +25,11 @@ public class GeminiClient {
 
   @Value("${gemini.model:gemini-2.5-flash}")
   private String model;
+
+  @Value("${gemini.call-timeout}")
+  private Duration callTimeout;
+
+  private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
   private Client client;
 
@@ -39,24 +51,42 @@ public class GeminiClient {
 
       String prompt = buildSecretsDetectionPrompt(commitContent);
 
-      GenerateContentResponse response = client.models.generateContent(
-          model,
-          prompt,
-          null);
-
-      String result = response.text();
+      String result = generateWithinTimeLimit(prompt);
 
       log.info("Secrets analysis completed successfully");
 
       return result;
 
+    } catch (TimeoutException e) {
+
+      log.error("Gemini did not answer within {}", callTimeout);
+
+      throw new UpstreamTimeoutException(
+          "AI analysis took too long, scan could not be completed");
+
     } catch (Exception e) {
+
+      if (e instanceof InterruptedException) {
+        Thread.currentThread().interrupt();
+      }
 
       log.error("Error analyzing commit for secrets using Gemini", e);
 
       throw new AiAnalysisException(
           "AI analysis failed, scan could not be completed",
           e);
+    }
+  }
+
+  private String generateWithinTimeLimit(String prompt) throws Exception {
+
+    Future<String> answer = executor.submit(
+        () -> client.models.generateContent(model, prompt, null).text());
+
+    try {
+      return answer.get(callTimeout.toMillis(), TimeUnit.MILLISECONDS);
+    } finally {
+      answer.cancel(true);
     }
   }
 
@@ -96,10 +126,13 @@ public class GeminiClient {
           process.env.*
           ${API_KEY}
         - Report a finding only when the value appears to be a real secret.
-        - Keep descriptions concise.
+        - Keep descriptions concise and never include any part of the secret in them.
         - Each line starts with its real line number and "| ". This prefix is not part of the code.
         - lineNumber must be copied from the prefix of the line that contains the secret. Do not count lines.
         - lineContext must be an exact copy of that line, without the prefix.
+        - secretValue must be an exact copy of only the secret itself, without quotes or surrounding code.
+        - Text like [REDACTED_GITHUB_TOKEN] marks a secret that was already found and removed. Do not report it.
+        - If a line has a marker and also another secret, report only the other secret.
         - Return ONLY valid JSON.
         - Do not include markdown or code fences.
 
@@ -141,6 +174,7 @@ public class GeminiClient {
                   "severity": "HIGH",
                   "description": "Hardcoded GitHub Personal Access Token detected.",
                   "lineContext": "String token = \\"ghp_xxxxxxxxx\\";",
+                  "secretValue": "ghp_xxxxxxxxx",
                   "lineNumber": 4,
                   "confidence": "HIGH"
                 }

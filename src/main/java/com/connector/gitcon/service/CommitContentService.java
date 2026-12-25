@@ -3,7 +3,7 @@ package com.connector.gitcon.service;
 import com.connector.gitcon.client.GithubClient;
 import com.connector.gitcon.dto.response.GithubCommitResponse;
 import com.connector.gitcon.dto.response.ScannableContent;
-import com.connector.gitcon.scanner.SecretsScanner;
+import com.connector.gitcon.scanner.KnownSecretDetector;
 
 import lombok.RequiredArgsConstructor;
 
@@ -46,7 +46,7 @@ public class CommitContentService {
         }
 
         if (fileTypeFilterService.isKeyFile(fileName)
-                && !SecretsScanner.PRIVATE_KEY.matcher(content.getContent()).find()) {
+                && !KnownSecretDetector.containsPrivateKey(content.getContent())) {
             return skipped(fileName, "Key file, review manually");
         }
 
