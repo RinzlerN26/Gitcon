@@ -9,7 +9,9 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.Queue;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 public class FakeGithub {
@@ -19,7 +21,9 @@ public class FakeGithub {
 
     private final HttpServer server;
     private final Map<String, Reply> replies = new ConcurrentHashMap<>();
+    private final Map<String, Queue<Reply>> firstReplies = new ConcurrentHashMap<>();
     private final List<String> requests = new CopyOnWriteArrayList<>();
+    private final List<String> requestBodies = new CopyOnWriteArrayList<>();
 
     public FakeGithub() {
         try {
@@ -39,6 +43,11 @@ public class FakeGithub {
         replies.put(path, new Reply(status, body, false));
     }
 
+    public void replyOnce(String path, int status, String body) {
+        firstReplies.computeIfAbsent(path, key -> new ConcurrentLinkedQueue<>())
+                .add(new Reply(status, body, false));
+    }
+
     public void replyPage(String path, int page, String body, boolean hasNextPage) {
         replies.put(pagePath(path, page), new Reply(200, body, hasNextPage));
     }
@@ -51,9 +60,15 @@ public class FakeGithub {
         return requests;
     }
 
+    public List<String> requestBodies() {
+        return requestBodies;
+    }
+
     public void reset() {
         replies.clear();
+        firstReplies.clear();
         requests.clear();
+        requestBodies.clear();
     }
 
     public void stop() {
@@ -67,8 +82,13 @@ public class FakeGithub {
     private void handle(HttpExchange exchange) throws IOException {
         String path = exchange.getRequestURI().toString();
         requests.add(path);
+        requestBodies.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
 
-        Reply reply = replies.getOrDefault(path, new Reply(404, "{\"message\":\"Not Found\"}", false));
+        Queue<Reply> queued = firstReplies.get(path);
+        Reply reply = queued == null ? null : queued.poll();
+        if (reply == null) {
+            reply = replies.getOrDefault(path, new Reply(404, "{\"message\":\"Not Found\"}", false));
+        }
         byte[] body = reply.body().getBytes(StandardCharsets.UTF_8);
 
         exchange.getResponseHeaders().add("Content-Type", "application/json");

@@ -58,6 +58,10 @@ abstract class AbstractIntegrationTest {
         registry.add("spring.datasource.username", TestPostgres::username);
         registry.add("spring.datasource.password", TestPostgres::password);
         registry.add("github.base-url", github::url);
+        registry.add("osv.base-url", github::url);
+        registry.add("osv.retry-delay", () -> "10ms");
+        registry.add("maven-central.base-url", github::url);
+        registry.add("maven-central.retry-delay", () -> "10ms");
     }
 
     @BeforeEach
