@@ -4,6 +4,7 @@ import com.connector.gitcon.dto.response.ScanHistoryResponse;
 import com.connector.gitcon.dto.response.ScanResultResponse;
 import com.connector.gitcon.dto.response.SecretFinding;
 import com.connector.gitcon.dto.response.SkippedFile;
+import com.connector.gitcon.dto.response.VulnerabilityFinding;
 import com.connector.gitcon.entity.ScanFinding;
 import com.connector.gitcon.entity.SecurityScan;
 import com.connector.gitcon.entity.User;
@@ -24,6 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Slf4j
@@ -158,6 +160,9 @@ public class SecurityScanService {
                 .findByScanIdAndUser_Id(scanId, userId)
                 .orElseThrow(() -> new CustomServiceException(HttpStatus.NOT_FOUND, "Scan not found"));
 
+        boolean secretsScan = scan.getScanType() == ScannerType.SECRETS;
+        List<ScanFinding> findings = scan.getFindings();
+
         return ScanResultResponse.builder()
                 .scanId(scan.getScanId())
                 .scanType(scan.getScanType().name())
@@ -169,8 +174,9 @@ public class SecurityScanService {
                 .scannedFiles(scan.getScannedFiles())
                 .author(scan.getAuthor())
                 .riskLevel(scan.getRiskLevel())
-                .secretsFound(scan.getTotalFindings() > 0)
-                .findings(scan.getFindings().stream().map(this::mapFinding).toList())
+                .secretsFound(secretsScan && scan.getTotalFindings() > 0)
+                .findings(secretsScan ? findings.stream().map(this::mapFinding).toList() : List.of())
+                .vulnerabilities(secretsScan ? List.of() : findings.stream().map(this::mapVulnerability).toList())
                 .skippedFiles(scan.getSkippedFiles() == null ? List.of() : scan.getSkippedFiles())
                 .errorMessage(scan.getErrorMessage())
                 .startedAt(scan.getStartedAt())
@@ -187,6 +193,23 @@ public class SecurityScanService {
                 finding.getLineContext(),
                 finding.getLineNumber(),
                 finding.getConfidence());
+    }
+
+    private VulnerabilityFinding mapVulnerability(ScanFinding finding) {
+        Map<String, Object> details = finding.getMetadata();
+        String vulnerabilityId = (String) details.get("vulnerabilityId");
+
+        return new VulnerabilityFinding(
+                finding.getFileName(),
+                finding.getTitle(),
+                (String) details.get("installedVersion"),
+                (String) details.get("fixedVersion"),
+                finding.getSeverity(),
+                finding.getDescription(),
+                vulnerabilityId,
+                (String) details.get("cveId"),
+                "https://osv.dev/vulnerability/" + vulnerabilityId,
+                Boolean.TRUE.equals(details.get("devOnly")));
     }
 
     public long getUserScanCount(Integer userId) {

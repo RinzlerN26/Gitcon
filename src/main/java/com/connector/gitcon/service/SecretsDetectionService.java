@@ -3,104 +3,65 @@ package com.connector.gitcon.service;
 import com.connector.gitcon.client.GithubClient;
 import com.connector.gitcon.dto.request.SecretsDetectionRequest;
 import com.connector.gitcon.dto.response.GithubCommitResponse;
-import com.connector.gitcon.dto.response.ScanStartedResponse;
 import com.connector.gitcon.dto.response.ScanSummary;
 import com.connector.gitcon.dto.response.ScannableContent;
 import com.connector.gitcon.dto.response.SecretFinding;
 import com.connector.gitcon.dto.response.SkippedFile;
 import com.connector.gitcon.entity.ScanFinding;
-import com.connector.gitcon.entity.User;
-import com.connector.gitcon.exception.AiAnalysisException;
-import com.connector.gitcon.exception.CustomServiceException;
-import com.connector.gitcon.exception.GithubApiException;
-import com.connector.gitcon.exception.UpstreamTimeoutException;
-import com.connector.gitcon.repository.UserRepository;
+import com.connector.gitcon.enums.ScannerType;
 import com.connector.gitcon.scanner.SecurityScanner;
 import com.connector.gitcon.scanner.SecurityScannerFactory;
 
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-
-import org.springframework.core.task.TaskRejectedException;
-import org.springframework.http.HttpStatus;
-import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.stereotype.Service;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-@Slf4j
 @Service
 @RequiredArgsConstructor
-public class SecretsDetectionService {
+public class SecretsDetectionService implements ScanRunner {
 
         private static final int GITHUB_COMMIT_FILE_LIMIT = 300;
 
         private final SecurityScannerFactory scannerFactory;
-        private final SecurityScanService securityScanService;
-        private final GithubCredentialService githubCredentialService;
-        private final UserRepository userRepository;
         private final GithubClient githubClient;
 
         private final CommitContentService commitContentService;
         private final ParallelFileScanner parallelFileScanner;
-        private final ThreadPoolTaskExecutor scanExecutor;
 
         private record FileResult(ScanSummary summary, SkippedFile skippedFile) {
         }
 
-        public ScanStartedResponse startScan(SecretsDetectionRequest request, Integer userId) {
-                User user = userRepository.findById(userId)
-                                .orElseThrow(() -> new CustomServiceException(HttpStatus.NOT_FOUND, "User not found"));
-
-                String token = githubCredentialService.getDecryptedToken(userId);
-
-                String scanId = securityScanService.startScan(
-                                request.getScanType(),
-                                request.getOwner(),
-                                request.getRepository(),
-                                request.getCommitHash(),
-                                user);
-
-                try {
-                        scanExecutor.execute(() -> runScan(scanId, request, token));
-                } catch (TaskRejectedException e) {
-                        securityScanService.deleteScan(scanId);
-                        throw new CustomServiceException(HttpStatus.SERVICE_UNAVAILABLE,
-                                        "Too many scans are running, please try again in a minute");
-                }
-
-                return new ScanStartedResponse(scanId);
+        @Override
+        public ScannerType getScannerType() {
+                return ScannerType.SECRETS;
         }
 
-        private void runScan(String scanId, SecretsDetectionRequest request, String token) {
-                try {
-                        log.info("Starting secrets scan for commit: {}", request.getCommitHash());
+        @Override
+        public ScanOutcome run(SecretsDetectionRequest request, String token, ScanProgress progress)
+                        throws Exception {
 
-                        GithubCommitResponse commit = githubClient.getCommitDetails(
-                                        request.getOwner(),
-                                        request.getRepository(),
-                                        request.getCommitHash(), token);
+                GithubCommitResponse commit = githubClient.getCommitDetails(
+                                request.getOwner(),
+                                request.getRepository(),
+                                request.getCommitHash(), token);
 
-                        List<GithubCommitResponse.ChangedFile> files = commit.getFiles() == null
-                                        ? List.of()
-                                        : commit.getFiles();
+                List<GithubCommitResponse.ChangedFile> files = commit.getFiles() == null
+                                ? List.of()
+                                : commit.getFiles();
 
-                        securityScanService.updateProgress(scanId, 0, files.size());
+                progress.update(0, files.size());
 
-                        SecurityScanner scanner = scannerFactory.getScanner(request.getScanType());
+                SecurityScanner scanner = scannerFactory.getScanner(request.getScanType());
 
-                        List<FileResult> results = parallelFileScanner.scanAll(
-                                        files,
-                                        file -> scanFile(file, scanner, token),
-                                        scanned -> securityScanService.updateProgress(scanId, scanned, files.size()));
+                List<FileResult> results = parallelFileScanner.scanAll(
+                                files,
+                                file -> scanFile(file, scanner, token),
+                                scanned -> progress.update(scanned, files.size()));
 
-                        saveResult(scanId, commit.getCommit().getAuthor().getName(), results);
-                } catch (Exception e) {
-                        log.error("Scan {} failed", scanId, e);
-                        securityScanService.failScan(scanId, errorMessageFor(e));
-                }
+                return createOutcome(commit.getCommit().getAuthor().getName(), results);
         }
 
         private FileResult scanFile(
@@ -121,7 +82,7 @@ public class SecretsDetectionService {
                 return new FileResult(scanner.scan(content), null);
         }
 
-        private void saveResult(String scanId, String author, List<FileResult> results) {
+        private ScanOutcome createOutcome(String author, List<FileResult> results) {
 
                 List<ScanFinding> findings = new ArrayList<>();
                 List<String> riskLevels = new ArrayList<>();
@@ -149,22 +110,7 @@ public class SecretsDetectionService {
                                 ? "UNKNOWN"
                                 : calculateOverallRisk(riskLevels);
 
-                securityScanService.completeScan(scanId, author, overallRisk, findings, skippedFiles);
-        }
-
-        private String errorMessageFor(Exception e) {
-
-                if (e instanceof GithubApiException) {
-                        return "GitHub request failed. Check that the commit exists and your token can access it.";
-                }
-
-                if (e instanceof AiAnalysisException
-                                || e instanceof UpstreamTimeoutException
-                                || e instanceof CustomServiceException) {
-                        return e.getMessage();
-                }
-
-                return "Something went wrong, please try again";
+                return new ScanOutcome(author, overallRisk, findings, skippedFiles);
         }
 
         private String calculateOverallRisk(List<String> riskLevels) {

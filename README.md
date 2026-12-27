@@ -2,7 +2,7 @@
 
 GitCon is a full-stack GitHub integration and security analysis platform built with **Spring Boot** and **React + TypeScript**.
 
-It provides REST APIs and a web dashboard for interacting with GitHub resources such as repositories, issues, commits, and pull requests. It also provides AI-powered security analysis for detecting hardcoded secrets in commit content.
+It provides REST APIs and a web dashboard for interacting with GitHub resources such as repositories, issues, commits, and pull requests. It also detects hardcoded secrets in commits with AI-powered analysis, and finds known vulnerabilities in npm and Maven dependencies.
 
 ---
 
@@ -20,6 +20,7 @@ The application uses:
 - pgAdmin for database administration
 - GitHub API for GitHub integration
 - Gemini API for AI-powered security analysis
+- OSV.dev and Maven Central for dependency scanning
 
 ---
 
@@ -72,6 +73,9 @@ GitCon/
 - Findings point to the real line number in the file
 - Files that could not be scanned are listed, and the scan is marked incomplete
 - A failed or timed out AI or GitHub call fails the scan, it is never reported as clean
+- Dependency scanning: npm and Maven libraries are checked against the OSV.dev vulnerability database, with severity, CVE and the version to upgrade to
+- Maven versions are resolved from properties, parent POMs and BOMs without running the project's build
+- npm scans include transitive libraries, Maven scans check direct dependencies only and are marked incomplete
 - GitHub tokens are encrypted at rest with AES-GCM
 
 ## Web Dashboard
@@ -122,6 +126,8 @@ The GitCon UI provides a web interface for:
 
 - GitHub API
 - Gemini API
+- OSV.dev API
+- Maven Central
 
 ---
 
@@ -537,7 +543,8 @@ API requests look like:
 /api/github/issues
 /api/github/{owner}/{repo}/issues
 /api/github/{owner}/{repo}/commits
-/api/security/scan-secrets
+/api/security/scans
+/api/security/scans/{scanId}
 ```
 
 Routing is handled by:
@@ -606,10 +613,10 @@ GET /api/github/RinzlerN26/GitCon/commits
 
 ---
 
-## Scan for Secrets
+## Start a Security Scan
 
 ```http
-POST /api/security/scan-secrets
+POST /api/security/scans
 ```
 
 Example:
@@ -622,6 +629,8 @@ Example:
   "scanType": "SECRETS"
 }
 ```
+
+Use `SECRETS` to check the files changed in the commit, or `DEPENDENCIES` to check the npm and Maven libraries of the whole project at that commit.
 
 The scan runs in the background. The endpoint returns `202 Accepted` with a scan ID, or `503` when too many scans are already waiting.
 
@@ -686,7 +695,7 @@ Flyway creates and updates the schema when the backend starts. The migrations ar
 src/main/resources/db/migration
 ```
 
-To change the schema, add a new file such as `V3__add_example_column.sql`. Never edit a migration that has already run, because the backend will refuse to start.
+To change the schema, add a new file such as `V6__add_example_column.sql`. Never edit a migration that has already run, because the backend will refuse to start.
 
 ---
 

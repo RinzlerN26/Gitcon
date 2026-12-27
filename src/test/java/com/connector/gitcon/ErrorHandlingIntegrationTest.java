@@ -27,7 +27,7 @@ class ErrorHandlingIntegrationTest extends AbstractIntegrationTest {
     void malformedJsonAndUnknownScanTypeGet400() {
         post("/api/auth/login", null, "{not json").expectStatus().isBadRequest();
 
-        post("/api/security/scan-secrets", tokenOf(createUser(PASSWORD)), Map.of(
+        post("/api/security/scans", tokenOf(createUser(PASSWORD)), Map.of(
                 "owner", "octo", "repository", "demo", "commitHash", "abcdef1", "scanType", "NOPE"))
                 .expectStatus().isBadRequest();
     }

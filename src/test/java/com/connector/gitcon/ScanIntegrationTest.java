@@ -142,7 +142,7 @@ class ScanIntegrationTest extends AbstractIntegrationTest {
         }
 
         private WebTestClient.BodyContentSpec scan(User user) {
-                String scanId = post("/api/security/scan-secrets", tokenOf(user), Map.of(
+                String scanId = post("/api/security/scans", tokenOf(user), Map.of(
                                 "owner", "octo", "repository", "demo", "commitHash", SHA, "scanType", "SECRETS"))
                                 .expectStatus().isAccepted()
                                 .expectBody(ScanStartedResponse.class)

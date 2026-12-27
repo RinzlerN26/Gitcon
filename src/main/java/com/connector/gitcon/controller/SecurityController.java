@@ -2,7 +2,7 @@ package com.connector.gitcon.controller;
 
 import com.connector.gitcon.dto.request.SecretsDetectionRequest;
 import com.connector.gitcon.dto.response.ScanStartedResponse;
-import com.connector.gitcon.service.SecretsDetectionService;
+import com.connector.gitcon.service.ScanLauncherService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
@@ -25,28 +25,28 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 @Tag(name = "Security", description = "Security scanning APIs")
 public class SecurityController {
 
-    private final SecretsDetectionService secretsDetectionService;
+        private final ScanLauncherService scanLauncherService;
 
-    @PostMapping("/scan-secrets")
-    @Operation(summary = "Start a secrets scan", description = "Starts a background scan of a commit and returns its scan ID. Use the scan ID to get progress and results.")
-    @ApiResponses({
-            @ApiResponse(responseCode = "202", description = "Scan started"),
-            @ApiResponse(responseCode = "400", description = "Invalid request", content = @Content),
-            @ApiResponse(responseCode = "404", description = "GitHub credential not found", content = @Content),
-            @ApiResponse(responseCode = "503", description = "Too many scans are running", content = @Content)
-    })
-    public ResponseEntity<ScanStartedResponse> scanForSecrets(
-            @Valid @RequestBody SecretsDetectionRequest request,
-            Authentication authentication) {
-        Integer userId = (Integer) authentication.getPrincipal();
-        log.info(
-                "Received {} scan request for {}/{} commit {}",
-                request.getScanType(),
-                request.getOwner(),
-                request.getRepository(),
-                request.getCommitHash());
+        @PostMapping("/scans")
+        @Operation(summary = "Start a scan", description = "Starts a background secrets or dependency scan of a commit and returns its scan ID. Use the scan ID to get progress and results.")
+        @ApiResponses({
+                        @ApiResponse(responseCode = "202", description = "Scan started"),
+                        @ApiResponse(responseCode = "400", description = "Invalid request", content = @Content),
+                        @ApiResponse(responseCode = "404", description = "GitHub credential not found", content = @Content),
+                        @ApiResponse(responseCode = "503", description = "Too many scans are running", content = @Content)
+        })
+        public ResponseEntity<ScanStartedResponse> startScan(
+                        @Valid @RequestBody SecretsDetectionRequest request,
+                        Authentication authentication) {
+                Integer userId = (Integer) authentication.getPrincipal();
+                log.info(
+                                "Received {} scan request for {}/{} commit {}",
+                                request.getScanType(),
+                                request.getOwner(),
+                                request.getRepository(),
+                                request.getCommitHash());
 
-        return ResponseEntity.accepted()
-                .body(secretsDetectionService.startScan(request, userId));
-    }
+                return ResponseEntity.accepted()
+                                .body(scanLauncherService.startScan(request, userId));
+        }
 }

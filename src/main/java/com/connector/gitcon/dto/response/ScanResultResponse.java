@@ -22,6 +22,7 @@ public class ScanResultResponse {
     private String riskLevel;
     private boolean secretsFound;
     private List<SecretFinding> findings;
+    private List<VulnerabilityFinding> vulnerabilities;
     private List<SkippedFile> skippedFiles;
     private String errorMessage;
     private LocalDateTime startedAt;

@@ -23,6 +23,7 @@ import com.connector.gitcon.dto.response.GithubCommitResponse;
 import com.connector.gitcon.dto.response.GithubFileContentResponse;
 import com.connector.gitcon.dto.response.GithubIssueResponse;
 import com.connector.gitcon.dto.response.GithubPullRequestResponse;
+import com.connector.gitcon.dto.response.GithubTreeResponse;
 import com.connector.gitcon.dto.response.IssueResponse;
 import com.connector.gitcon.dto.response.PageResponse;
 import com.connector.gitcon.dto.response.PrResponse;
@@ -178,6 +179,27 @@ public class GithubClient {
                                                                 .map(body -> new GithubApiException(
                                                                                 "GitHub API Error: " + body)))
                                 .bodyToMono(GithubCommitResponse.class)
+                                .transform(this::withTimeLimit)
+                                .block();
+        }
+
+        public GithubTreeResponse getTree(
+                        String owner,
+                        String repo,
+                        String sha,
+                        String token) {
+
+                return webClient
+                                .get()
+                                .uri("/repos/{owner}/{repo}/git/trees/{sha}?recursive=1", owner, repo, sha)
+                                .headers(headers -> headers.setBearerAuth(token))
+                                .retrieve()
+                                .onStatus(
+                                                status -> status.isError(),
+                                                response -> response.bodyToMono(String.class)
+                                                                .map(body -> new GithubApiException(
+                                                                                "GitHub API Error: " + body)))
+                                .bodyToMono(GithubTreeResponse.class)
                                 .transform(this::withTimeLimit)
                                 .block();
         }
