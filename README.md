@@ -1,5 +1,7 @@
 # GitCon
 
+[![CI](https://github.com/RinzlerN26/Gitcon/actions/workflows/ci.yml/badge.svg)](https://github.com/RinzlerN26/Gitcon/actions/workflows/ci.yml)
+
 GitCon is a full-stack GitHub integration and security analysis platform built with **Spring Boot** and **React + TypeScript**.
 
 It provides REST APIs and a web dashboard for interacting with GitHub resources such as repositories, issues, commits, and pull requests. It also detects hardcoded secrets in commits with AI-powered analysis, and finds known vulnerabilities in npm and Maven dependencies.
@@ -779,9 +781,9 @@ GitHub Actions runs the same command on every push to `main` and on every pull r
 
 ---
 
-# GitCon
+# GitCon UI
 
-[![CI](https://github.com/RinzlerN26/Gitcon/actions/workflows/ci.yml/badge.svg)](https://github.com/RinzlerN26/Gitcon/actions/workflows/ci.yml) UI
+[![CI](https://github.com/RinzlerN26/Gitcon-UI/actions/workflows/ci.yml/badge.svg)](https://github.com/RinzlerN26/Gitcon-UI/actions/workflows/ci.yml)
 
 The frontend is maintained as a separate project:
 
